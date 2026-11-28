@@ -2,3 +2,8 @@ build/
 .dependencies/
 .DS_Store
 *.swp
+
+# 测试产物（每次运行重新生成）
+Tests/__pycache__/
+Tests/catalog-live.png
+Tests/catalog_e2e_artifact.json

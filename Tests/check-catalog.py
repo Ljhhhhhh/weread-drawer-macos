@@ -2,11 +2,12 @@
 """Exercise the native catalog button against a public WeRead reader page."""
 import json
 from pathlib import Path
-import subprocess
-import tempfile
+import sys
 
-root = Path(__file__).resolve().parents[1]
-source = (root / "Sources/main.swift").read_text().split("let app = NSApplication.shared")[0]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_harness  # noqa: E402
+
+root = test_harness.ROOT
 
 check = r'''
 let app = NSApplication.shared
@@ -24,6 +25,7 @@ let delegate = CatalogTestDelegate()
 delegate.setupStatusItem()
 delegate.setupPanel()
 delegate.setupWebView()
+delegate.setupDrawerControls()
 guard let readerWebView = delegate.webView else { fatalError("Reader web view was not created") }
 delegate.panel.orderFrontRegardless()
 delegate.updatePanelFrame()
@@ -69,14 +71,10 @@ guard waitFor({ done in
     }
 }) else { fatalError("Live reader catalog did not load") }
 
-guard let button = delegate.catalogButton, let hotspot = delegate.catalogHotspot, button.isEnabled else {
-    fatalError("Native catalog button is unavailable on the reader page")
+// P1-1：目录按钮在阅读页常驻显示于顶栏，不再藏在悬停热区里。
+guard let button = delegate.catalogButton, button.isEnabled, !button.isHidden else {
+    fatalError("Native catalog button is not persistently visible on the reader page")
 }
-let pointerEvent = NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: delegate.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
-hotspot.mouseExited(with: pointerEvent)
-guard button.isHidden else { fatalError("Catalog button should be hidden away from the top-right corner") }
-hotspot.mouseEntered(with: pointerEvent)
-guard !button.isHidden else { fatalError("Hovering the top-right corner did not reveal the catalog button") }
 var pageTurns = 0
 readerWebView.onScrollPage = { _ in pageTurns += 1 }
 let wheel = NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -4, wheel2: 0, wheel3: 0)!)!
@@ -119,10 +117,11 @@ guard waitFor({ done in
     }
 }, timeout: 5) else { fatalError("Second native click did not close the catalog") }
 guard !readerWebView.isCatalogOpen else { fatalError("Page turning was not restored after closing the catalog") }
+// P0-3：只有左右翻页模式拦截滚轮；上下滚动模式保留原生滚动。
+let expectedTurns = readerWebView.isPaginatedReader ? 1 : 0
 readerWebView.scrollWheel(with: wheel)
-guard pageTurns == 1 else { fatalError("Closing the catalog did not restore wheel page turning") }
-hotspot.mouseExited(with: pointerEvent)
-guard button.isHidden else { fatalError("Catalog button remained visible after leaving the corner") }
+guard pageTurns == expectedTurns else { fatalError("Closing the catalog did not restore wheel handling (paginated=\(readerWebView.isPaginatedReader), turns=\(pageTurns))") }
+guard !button.isHidden else { fatalError("Catalog button disappeared on the reader page") }
 
 readerWebView.load(URLRequest(url: URL(string: "https://weread.qq.com/")!))
 guard waitFor({ done in
@@ -138,7 +137,8 @@ let artifact: [String: Any] = [
     "catalogScrollDoesNotTurnPage": true,
     "pageTurnRestoredAfterClose": true,
     "hiddenOutsideReader": true,
-    "shownOnlyWhileHoveringCorner": true,
+    "persistentlyVisibleOnReader": true,
+    "paginatedReader": readerWebView.isPaginatedReader,
     "closedAfterChapterSelection": true,
     "reopenedAfterChapterSelection": true,
     "closedOnSecondClick": true,
@@ -150,16 +150,11 @@ print(String(data: data, encoding: .utf8)!)
 print("ARTIFACT_END")
 '''
 
-with tempfile.TemporaryDirectory() as directory:
-    swift = Path(directory) / "main.swift"
-    binary = Path(directory) / "CatalogE2E"
-    swift.write_text(source + check)
-    subprocess.run(["swiftc", str(swift), "-o", str(binary), "-framework", "Cocoa", "-framework", "WebKit", "-framework", "Carbon", "-framework", "SwiftUI", "-F", str(root / ".dependencies/Sparkle"), "-framework", "Sparkle", "-Xlinker", "-rpath", "-Xlinker", str(root / ".dependencies/Sparkle")], check=True)
-    result = subprocess.run([str(binary), str(root)], capture_output=True, text=True, timeout=90)
-    if result.returncode:
-        raise RuntimeError(result.stdout + "\n" + result.stderr)
-    artifact = json.loads(result.stdout.split("ARTIFACT_START\n")[1].split("\nARTIFACT_END")[0])
-    path = root / "Tests" / "catalog_e2e_artifact.json"
-    path.write_text(json.dumps(artifact, ensure_ascii=False, indent=2) + "\n")
-    print(f"E2E passed: {path}")
-    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+result = test_harness.compile_and_run_swift_script("CatalogE2E", check, extra_args=[str(root)], capture_output=True)
+if result.returncode:
+    raise RuntimeError(result.stdout + "\n" + result.stderr)
+artifact = json.loads(result.stdout.split("ARTIFACT_START\n")[1].split("\nARTIFACT_END")[0])
+path = root / "Tests" / "catalog_e2e_artifact.json"
+path.write_text(json.dumps(artifact, ensure_ascii=False, indent=2) + "\n")
+print(f"E2E passed: {path}")
+print(json.dumps(artifact, ensure_ascii=False, indent=2))

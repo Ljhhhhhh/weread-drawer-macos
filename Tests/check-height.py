@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Exercise actual AppKit frames and saved settings in an isolated executable."""
 from pathlib import Path
-import subprocess
-import tempfile
+import sys
 
-root = Path(__file__).resolve().parents[1]
-source = (root / 'Sources/main.swift').read_text().split('let app = NSApplication.shared')[0]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_harness  # noqa: E402
+
 check = r'''
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
@@ -75,9 +75,4 @@ for screen in NSScreen.screens {
 }
 print("PASS: presets, native resize notification, hide/reopen, saved-height reload on all displays")
 '''
-with tempfile.TemporaryDirectory() as directory:
-    swift = Path(directory) / 'main.swift'
-    binary = Path(directory) / ('HeightCheck-' + Path(directory).name)
-    swift.write_text(source + check)
-    subprocess.run(['swiftc', str(swift), '-o', str(binary), '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'Carbon', '-framework', 'SwiftUI', '-F', str(root / '.dependencies/Sparkle'), '-framework', 'Sparkle', '-Xlinker', '-rpath', '-Xlinker', str(root / '.dependencies/Sparkle')], check=True)
-    subprocess.run([str(binary)], check=True)
+test_harness.compile_and_run_swift_script('HeightCheck', check)
