@@ -1,0 +1,196 @@
+.readerTopBar, .navBar, .app_download, .readerControls_fontSize, .wr_header { display: none !important; }
+body, html { overflow-x: hidden !important; padding-top: 10px !important; }
+/* 阅读页紧贴抽屉顶栏，避免出现与正文颜色不同的色带。 */
+body.wr_page_reader { padding-top: 0 !important; }
+::-webkit-scrollbar { width: 4px !important; }
+::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.25) !important; border-radius: 2px !important; }
+html[data-drawer-side="left"] .readerCatalog { left: 12px !important; right: auto !important; }
+html[data-drawer-catalog-open="true"] .reader_toolbar_container,
+html[data-drawer-catalog-open="true"] .wr_selection { display: none !important; }
+
+/* ============================================================
+   目录（方案 C · 轻盈）：浮起卡片 + 封面书名页眉 + 清单式章节。
+   只覆盖微信读书目录的样式，结构与功能仍由微信读书提供。
+   ============================================================ */
+.readerCatalog {
+    --wrc-bg: #26272B;
+    --wrc-text: #F2F2F4;
+    --wrc-sub: #8E8E93;
+    --wrc-field: rgba(255, 255, 255, 0.07);
+    --wrc-hover: rgba(255, 255, 255, 0.05);
+    --wrc-ring: rgba(255, 255, 255, 0.22);
+    --wrc-accent: #3FB8B0;
+    --wrc-wash: rgba(63, 184, 176, 0.16);
+    --wrc-line: rgba(255, 255, 255, 0.08);
+    --wrc-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    left: auto !important;
+    right: 12px !important;
+    top: 12px !important;
+    bottom: auto !important;
+    width: min(340px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    height: auto !important;
+    max-height: calc(100vh - 24px) !important;
+    box-sizing: border-box !important;
+    /* 不覆盖 display：微信读书用 display 控制目录显隐。 */
+    flex-direction: column !important;
+    padding: 6px 0 6px !important;
+    border: 0 !important;
+    border-radius: 16px !important;
+    background: var(--wrc-bg) !important;
+    color: var(--wrc-text) !important;
+    box-shadow: var(--wrc-shadow) !important;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important;
+    overflow: hidden !important;
+    z-index: 9999 !important;
+}
+body.wr_whiteTheme .readerCatalog {
+    --wrc-bg: #FFFFFF;
+    --wrc-text: #1C1C1E;
+    --wrc-sub: #8A8A8E;
+    --wrc-field: #F2F3F5;
+    --wrc-hover: #F5F6F8;
+    --wrc-ring: rgba(0, 0, 0, 0.16);
+    --wrc-accent: #1F8A84;
+    --wrc-wash: #E9F5F4;
+    --wrc-line: rgba(0, 0, 0, 0.06);
+    --wrc-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 18px 48px rgba(20, 30, 50, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+/* 页眉：封面 + 书名 + 作者 */
+.readerCatalog_bookInfo {
+    order: 1 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    margin: 0 !important;
+    padding: 12px 18px 12px !important;
+    border: 0 !important;
+}
+.readerCatalog_bookInfo_cover {
+    display: block !important;
+    flex-shrink: 0 !important;
+    width: 40px !important;
+    height: 56px !important;
+    margin: 0 !important;
+    border-radius: 4px !important;
+    overflow: hidden !important;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22) !important;
+}
+.readerCatalog_bookInfo_cover img { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+.readerCatalog_bookInfo_right { display: flex !important; flex-direction: column !important; justify-content: center !important; min-width: 0 !important; margin: 0 !important; }
+.readerCatalog_bookInfo_title { margin: 0 !important; font-size: 15px !important; line-height: 1.35 !important; font-weight: 600 !important; }
+.readerCatalog_bookInfo_title_txt { color: var(--wrc-text) !important; -webkit-line-clamp: 2 !important; }
+.readerCatalog_bookInfo_title_arrow { display: none !important; }
+.readerCatalog_bookInfo_author { margin-top: 3px !important; font-size: 12px !important; color: var(--wrc-sub) !important; }
+
+/* 搜索 */
+.readerCatalog_searchBar { order: 2 !important; height: auto !important; padding: 0 14px 8px !important; margin: 0 !important; border: 0 !important; }
+.readerCatalog_searchBar_inner {
+    height: 34px !important;
+    padding: 0 10px !important;
+    border-radius: 10px !important;
+    background: var(--wrc-field) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+.readerCatalog_searchBar_inner input { font-size: 13px !important; color: var(--wrc-text) !important; background: transparent !important; }
+.readerCatalog_searchBar_inner input::placeholder { color: var(--wrc-sub) !important; }
+.readerCatalog_searchBar_inner_icon { opacity: 0.55 !important; }
+
+/* 分组标题「目录」与排序 */
+.readerCatalog_actions {
+    order: 3 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    min-height: 24px !important;
+    padding: 4px 18px 4px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    color: var(--wrc-sub) !important;
+}
+.readerCatalog_actions::before { content: '\76EE\5F55'; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--wrc-sub); }
+.readerCatalog_actions_inner { color: var(--wrc-sub) !important; opacity: 0.8 !important; }
+
+/* 章节列表 */
+.readerCatalog_list_scroll_area { order: 4 !important; flex: 1 1 auto !important; min-height: 0 !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 8px 4px !important; }
+.readerCatalog_list { margin: 0 !important; padding: 0 !important; width: auto !important; }
+.readerCatalog_list_item { margin: 0 !important; padding: 0 !important; width: auto !important; }
+.readerCatalog_list_item, .readerCatalog_list_item_inner { border: 0 !important; }
+.readerCatalog_list_item::before, .readerCatalog_list_item::after,
+.readerCatalog_list_item_inner::before, .readerCatalog_list_item_inner::after { display: none !important; }
+.readerCatalog_list_item_inner {
+    margin: 1px 0 !important;
+    padding: 9px 10px !important;
+    border-radius: 10px !important;
+    background: transparent !important;
+    transition: background-color 0.15s ease !important;
+}
+.readerCatalog_list_item_level_2 { padding-left: 32px !important; }
+.readerCatalog_list_item_level_3 { padding-left: 54px !important; }
+.readerCatalog_list_item:not(.readerCatalog_list_item_selected) .readerCatalog_list_item_inner:hover { background: var(--wrc-hover) !important; }
+.readerCatalog_list_item_info { align-items: center !important; }
+.readerCatalog_list_item_title { display: flex !important; flex-direction: row !important; align-items: center !important; min-width: 0 !important; }
+.readerCatalog_list_item_title_text {
+    font-size: 14px !important;
+    line-height: 1.4 !important;
+    color: var(--wrc-text) !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+}
+.readerCatalog_list_item_level_2 .readerCatalog_list_item_title_text,
+.readerCatalog_list_item_level_3 .readerCatalog_list_item_title_text { font-size: 13.5px !important; }
+
+/* 状态圆点：未读空心 / 已读打勾 / 当前环 + 中心点 */
+.readerCatalog_list_item_title::before {
+    content: '';
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    margin-right: 10px;
+    border-radius: 50%;
+    box-sizing: border-box;
+    box-shadow: inset 0 0 0 1.5px var(--wrc-ring);
+}
+.readerCatalog_list_item:has(~ .readerCatalog_list_item_selected) .readerCatalog_list_item_title::before {
+    box-shadow: none;
+    background: #1F8A84 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.2 8.4l2.4 2.4 5.2-5.4' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat;
+    background-color: var(--wrc-accent);
+}
+.readerCatalog_list_item:has(~ .readerCatalog_list_item_selected) .readerCatalog_list_item_title_text { color: var(--wrc-sub) !important; }
+.readerCatalog_list_item_selected .readerCatalog_list_item_inner { background: var(--wrc-wash) !important; }
+.readerCatalog_list_item_selected .readerCatalog_list_item_title::before {
+    box-shadow: inset 0 0 0 2px var(--wrc-accent);
+    background: radial-gradient(circle, var(--wrc-accent) 0 2.5px, transparent 3px);
+}
+.readerCatalog_list_item_selected .readerCatalog_list_item_title_text { color: var(--wrc-accent) !important; font-weight: 600 !important; }
+
+/* 当前章节下方的进度与书签 */
+.readerCatalog_list_item_meta {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    position: relative !important;
+    width: auto !important;
+    box-sizing: border-box !important;
+    margin: 6px 0 0 24px !important;
+    padding: 0 !important;
+    font-size: 11px !important;
+    color: var(--wrc-accent) !important;
+    border: 0 !important;
+}
+.readerCatalog_list_item_meta > * { position: static !important; margin: 0 !important; color: inherit !important; font-size: 11px !important; }
+.readerCatalog_list_item_meta_progress { display: flex !important; align-items: center !important; gap: 4px !important; opacity: 0.9 !important; }
+.readerCatalog_list_item_meta_progress svg { width: 11px !important; height: 11px !important; }
+.readerCatalog_list_item_meta > :not(.readerCatalog_list_item_meta_progress) { color: var(--wrc-sub) !important; }
+
+/* 未解锁章节 */
+.readerCatalog_list_item_disabled .readerCatalog_list_item_title_text { color: var(--wrc-sub) !important; opacity: 0.7 !important; }
+.readerCatalog_list_item_disabled .readerCatalog_list_item_title::before { opacity: 0.5; }
+.readerCatalog_list_item_lock { opacity: 0.45 !important; transform: scale(0.85) !important; }
+
+/* 滚动条 */
+.readerCatalog .ps__rail-y { width: 6px !important; background: transparent !important; }
+.readerCatalog .ps__thumb-y { width: 3px !important; right: 2px !important; background: var(--wrc-ring) !important; border-radius: 2px !important; }

@@ -14,11 +14,17 @@ mkdir -p "${OUTPUT_DIR}/Contents/MacOS"
 mkdir -p "${OUTPUT_DIR}/Contents/Resources"
 mkdir -p "${OUTPUT_DIR}/Contents/Frameworks"
 
+# 编译 Sources/ 下全部 Swift 文件（排序保证可重复构建）。
+SOURCES=()
+while IFS= read -r file; do
+    SOURCES+=("$file")
+done < <(find Sources -name '*.swift' | sort)
+
 for ARCH in arm64 x86_64; do
-    swiftc -O Sources/main.swift \
+    swiftc -O "${SOURCES[@]}" \
         -target "${ARCH}-apple-macos14.0" \
         -o "build/${APP_NAME}-${ARCH}" \
-        -framework Cocoa -framework WebKit -framework Carbon -framework SwiftUI \
+        -framework Cocoa -framework WebKit -framework Carbon -framework SwiftUI -framework Charts \
         -F "${SPARKLE_DIR}" -framework Sparkle \
         -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 done
@@ -37,6 +43,7 @@ cp "${SPARKLE_DIR}/LICENSE" "${OUTPUT_DIR}/Contents/Resources/Sparkle-LICENSE.tx
 cp Resources/Info.plist "${OUTPUT_DIR}/Contents/Info.plist"
 cp Resources/AppIcon.icns "${OUTPUT_DIR}/Contents/Resources/AppIcon.icns"
 cp Resources/MenuBar-template.pdf "${OUTPUT_DIR}/Contents/Resources/MenuBar-template.pdf"
+ditto Resources/WebScripts "${OUTPUT_DIR}/Contents/Resources/WebScripts"
 codesign --force --sign - "${OUTPUT_DIR}"
 codesign --verify --deep --strict "${OUTPUT_DIR}"
 
