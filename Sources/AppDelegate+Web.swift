@@ -1,0 +1,290 @@
+import Cocoa
+import WebKit
+import Carbon
+import CoreText
+import ServiceManagement
+import SwiftUI
+import Sparkle
+
+extension AppDelegate {
+    func setupWebView() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = WKWebsiteDataStore.default()
+        let prefs = WKWebpagePreferences()
+        prefs.allowsContentJavaScript = true
+        config.defaultWebpagePreferences = prefs
+
+        // 注入去冗余顶部 Header、自适应暗黑模式、4px 浮动滚动条
+        let cssClean = WebScriptLoader.source("clean.css")
+        let cssB64 = Data(cssClean.utf8).base64EncodedString()
+        // atob() 按 Latin-1 解码：需再按 UTF-8 解码，否则 CSS 中的中文会变成乱码。
+        let cssJS = "(() => { try { const bytes = Uint8Array.from(atob('" + cssB64 + "'), c => c.charCodeAt(0)); const s = document.createElement('style'); s.textContent = new TextDecoder('utf-8').decode(bytes); document.head.appendChild(s); } catch (e) {} })();"
+        let script = WKUserScript(source: cssJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.addUserScript(script)
+        config.userContentController.addUserScript(WKUserScript(source: Self.readerStateScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        for name in Self.scriptMessageNames {
+            config.userContentController.add(self, name: name)
+        }
+
+        let toolbarHeight: CGFloat = 36
+        var readingBounds = panel.contentView!.bounds
+        readingBounds.size.height -= toolbarHeight
+        let webView = WeReadWebView(frame: readingBounds, configuration: config)
+        self.webView = webView
+        webView.autoresizingMask = [.width, .height]
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webViewURLObservation = webView.observe(\.url, options: [.initial, .new]) { [weak self] _, _ in
+            DispatchQueue.main.async {
+                self?.updateCatalogButtonVisibility()
+                if self?.webView?.isLoading == false {
+                    self?.applyReadingFont()
+                    self?.syncDrawerSide()
+                    self?.scheduleChromeSync()
+                }
+            }
+        }
+        webView.isWheelPageTurnEnabled = wheelPageTurnEnabled
+        webView.onUserActivity = { [weak self] in self?.noteReadingActivity() }
+        webView.onCatalogOpenChange = { [weak self] open in self?.topBar?.setCatalogOpen(open) }
+        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
+        
+        // 核心：监听鼠标滚轮与触控板手势触发翻页。
+        webView.onScrollPage = { [weak self] forward in
+            guard let self = self else { return }
+            self.flipPage(forward: forward)
+            self.pageTurnFeedbackView.show(direction: forward)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+        webView.canTurnPage = { [weak self] in
+            self?.webView?.url?.path.contains("/web/reader/") == true
+        }
+
+        // 始终置于最底层，恢复时也不会遮住顶栏、翻页提示与描边。
+        panel.contentView?.addSubview(webView, positioned: .below, relativeTo: nil)
+    }
+
+    func loadWeRead() {
+        if let url = URL(string: "https://weread.qq.com") { webView?.load(URLRequest(url: url)) }
+    }
+
+    func resumeWebView() {
+        webViewReleaseTimer?.invalidate()
+        webViewReleaseTimer = nil
+        guard webView == nil else {
+            hideSnapshot = nil
+            return
+        }
+        setupWebView()
+        showSnapshotPlaceholder()
+        scrollToRestore = suspendedScroll
+        if let url = suspendedURL {
+            webView?.load(URLRequest(url: url))
+        } else {
+            loadWeRead()
+        }
+        suspendedURL = nil
+        suspendedScroll = nil
+    }
+
+    func scheduleWebViewRelease() {
+        webViewReleaseTimer?.invalidate()
+        webViewReleaseTimer = nil
+        suspendedScroll = nil
+        webView?.evaluateJavaScript("[window.scrollX, window.scrollY]") { [weak self] result, _ in
+            guard let self = self, !self.panel.isVisible else { return }
+            self.suspendedScroll = result as? [Double]
+        }
+        let interval = webViewReleaseInterval
+        guard interval > 0 else { return }
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releaseWebView() }
+        }
+        webViewReleaseTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// 释放隐藏中的 WebView；保留 URL、滚动位置与快照，下次打开时以快照垫底。
+    func releaseWebView() {
+        webViewReleaseTimer?.invalidate()
+        webViewReleaseTimer = nil
+        guard !panel.isVisible, let webView = webView else { return }
+        suspendedURL = webView.url
+        suspendedSnapshot = hideSnapshot
+        hideSnapshot = nil
+        webViewURLObservation = nil
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        for name in Self.scriptMessageNames {
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: name)
+        }
+        webView.removeFromSuperview()
+        self.webView = nil
+        topBar?.setCatalogOpen(false)
+        readingFont.isApplying = false
+        updateCatalogButtonVisibility()
+    }
+
+    func captureHideSnapshot() {
+        guard let webView = webView else { return }
+        webView.takeSnapshot(with: nil) { [weak self] image, _ in
+            guard let self = self, !self.panel.isVisible || self.isAnimating else { return }
+            self.hideSnapshot = image
+        }
+    }
+
+    func showSnapshotPlaceholder() {
+        guard let image = suspendedSnapshot, let webView = webView else { return }
+        suspendedSnapshot = nil
+        let imageView = NSImageView(frame: webView.frame)
+        imageView.image = image
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.imageAlignment = .alignTop
+        imageView.autoresizingMask = [.width, .height]
+        panel.contentView?.addSubview(imageView, positioned: .above, relativeTo: webView)
+        snapshotPlaceholder = imageView
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak imageView] in
+            guard let self, let imageView, self.snapshotPlaceholder === imageView else { return }
+            self.removeSnapshotPlaceholder()
+        }
+    }
+
+    func removeSnapshotPlaceholder() {
+        guard let imageView = snapshotPlaceholder else { return }
+        snapshotPlaceholder = nil
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            imageView.animator().alphaValue = 0
+        }, completionHandler: {
+            imageView.removeFromSuperview()
+        })
+    }
+
+    /// 翻页三个分支严格互斥：按钮点击 > 分页键盘事件 > 长滚动。
+    func flipPage(forward: Bool) {
+        noteReadingActivity()
+        webView?.callAsyncJavaScript(Self.flipPageScript, arguments: ["forward": forward], in: nil, in: .page) { [weak self] _ in
+            // 翻页可能跨章，稍后刷新顶栏章节名。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.syncPageInfo() }
+        }
+    }
+
+    static var flipPageScript: String { WebScriptLoader.source("flip-page.js") }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        applyCurrentTheme()
+        updateCatalogButtonVisibility()
+        applyReadingFont()
+        syncDrawerSide()
+        removeSnapshotPlaceholder()
+        if let scroll = scrollToRestore, scroll.count == 2, scroll.allSatisfy({ $0.isFinite }) {
+            scrollToRestore = nil
+            webView.evaluateJavaScript("window.scrollTo(\(scroll[0]), \(scroll[1]))", completionHandler: nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        removeSnapshotPlaceholder()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        removeSnapshotPlaceholder()
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        self.webView?.hasReadingFontOverride = false
+    }
+
+    func updateCatalogButtonVisibility() {
+        let isReader = webView?.url?.host == "weread.qq.com" && webView?.url?.path.hasPrefix("/web/reader/") == true
+        if !isReader { webView?.isCatalogOpen = false }
+        catalogButton?.isHidden = !isReader
+        catalogButton?.isEnabled = isReader
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        switch message.name {
+        case "catalogClosed":
+            webView?.isCatalogOpen = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.syncPageInfo() }
+        case "readerState":
+            guard let body = message.body as? [String: Any] else { return }
+            webView?.isPaginatedReader = body["paginated"] as? Bool ?? true
+            webView?.isScrollOverlayActive = body["overlay"] as? Bool ?? false
+        default:
+            break
+        }
+    }
+
+    /// 观察阅读器模式与浮层，告诉原生层何时可以拦截滚轮。所有异常都在页面内吞掉。
+    static var readerStateScript: String { WebScriptLoader.source("reader-state.js") }
+
+    @objc func toggleCatalog() {
+        guard let webView = webView else { return }
+        guard webView.url?.path.contains("/web/reader/") == true else {
+            return
+        }
+        noteReadingActivity()
+        webView.isCatalogOpen.toggle()
+        webView.callAsyncJavaScript(Self.catalogScript, arguments: ["action": "toggle"], in: nil, in: .page) { [weak self] result in
+            guard let self = self else { return }
+            guard case .success(let value) = result, let isOpen = value as? Bool else {
+                self.webView?.isCatalogOpen = false
+                self.catalogButton?.toolTip = "目录不可用，请刷新阅读页"
+                NSLog("[WeReadDrawer] 目录按钮未找到或执行失败")
+                return
+            }
+            self.webView?.isCatalogOpen = isOpen
+            self.catalogButton?.toolTip = "当前书籍目录"
+        }
+    }
+
+    /// 只关闭目录，不隐藏抽屉（分层 Esc 的第一层）。
+    func closeCatalog() {
+        guard let webView = webView else { return }
+        webView.isCatalogOpen = false
+        webView.callAsyncJavaScript(Self.catalogScript, arguments: ["action": "close"], in: nil, in: .page) { _ in }
+    }
+
+    /// 让目录弹出方向跟随抽屉所在侧。
+    func syncDrawerSide() {
+        webView?.callAsyncJavaScript(
+            "try { document.documentElement.dataset.drawerSide = side; } catch (e) {}",
+            arguments: ["side": isLeft ? "left" : "right"], in: nil, in: .page
+        ) { _ in }
+    }
+
+    static var catalogScript: String { WebScriptLoader.source("catalog.js") }
+
+    @objc func reloadPage() {
+        if webView == nil { showDrawer() } else { webView?.reload() }
+    }
+
+    @objc func goShelf() {
+        resumeWebView()
+        scrollToRestore = nil
+        if let url = URL(string: "https://weread.qq.com/web/shelf") { webView?.load(URLRequest(url: url)) }
+        if !panel.isVisible { scheduleWebViewRelease() }
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil {
+            if let url = navigationAction.request.url {
+                if url.host?.contains("qq.com") == true || url.host?.contains("weixin.qq.com") == true {
+                    webView.load(navigationAction.request)
+                } else { NSWorkspace.shared.open(url) }
+            }
+        }
+        return nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        webView.reload()
+    }
+}
