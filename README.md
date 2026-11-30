@@ -5,7 +5,7 @@
 [下载最新版](https://github.com/Ljhhhhhh/weread-drawer-macos/releases/latest) · macOS 14 或更新版本 · 支持 Apple Silicon 和 Intel
 
 <p align="center">
-  <img src="docs/screenshots/reader-catalog.png" width="448" alt="贴边阅读抽屉，《道德经》的章节目录已打开" />
+  <img src="docs/screenshots/reader.png" width="448" alt="贴边阅读抽屉中正在阅读《启示录：打造用户喜爱的产品》" />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/menu-dark.png" />
     <img src="docs/screenshots/menu-light.png" width="300" alt="状态栏菜单，显示阅读目标和当前抽屉设置" />
