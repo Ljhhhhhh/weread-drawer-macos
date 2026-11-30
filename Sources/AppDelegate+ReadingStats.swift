@@ -43,7 +43,7 @@ extension AppDelegate {
             UserDefaults.standard.set(totalSeconds, forKey: "WeReadTotalReadSeconds")
             UserDefaults.standard.set(dailySeconds, forKey: "WeReadDailyReadSeconds")
             currentSessionStartTime = nil
-            updateStatsMenuItem()
+            updateStatsMenuSummary()
         }
     }
 
@@ -52,7 +52,7 @@ extension AppDelegate {
     func setDailyGoalMinutes(_ minutes: Int) {
         dailyGoalMinutes = min(max(minutes, Self.dailyGoalRange.lowerBound), Self.dailyGoalRange.upperBound)
         UserDefaults.standard.set(dailyGoalMinutes, forKey: "WeReadDailyGoalMinutes")
-        updateStatsMenuItem()
+        updateStatsMenuSummary()
         notifyPreferencesChanged()
     }
 
@@ -87,7 +87,7 @@ extension AppDelegate {
         guard stats.todayMinutes >= dailyGoalMinutes else { return false }
         UserDefaults.standard.set(today, forKey: "WeReadGoalCelebratedDay")
         goalToastView?.show(message: "今日目标达成 · 连续 \(max(stats.streakDays, 1)) 天")
-        updateStatsMenuItem()
+        updateStatsMenuSummary()
         return true
     }
 
@@ -129,12 +129,8 @@ extension AppDelegate {
         )
     }
 
-    func updateStatsMenuItem() {
-        let stats = makeStatsSnapshot()
-        let today = formatReadingDuration(minutes: stats.todayMinutes)
-        let total = formatReadingDuration(minutes: stats.totalMinutes)
-        statsMenuItem?.title = "今日 \(today) · 累计 \(total)"
-        statsSummaryView?.update(stats: stats)
+    func updateStatsMenuSummary() {
+        statsSummaryView?.update(stats: makeStatsSnapshot())
     }
 
     /// 内容自行为透明标题栏留白：不让 NSHostingView 再额外加上标题栏安全区，窗口尺寸即设计尺寸。

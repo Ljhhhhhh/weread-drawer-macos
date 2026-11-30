@@ -62,8 +62,8 @@ runner.run("p0_1_menu_autohide_and_sync") {
     delegate.setupWebView()
     delegate.setupDrawerControls()
 
-    guard let menu = delegate.statusItem.menu else {
-        throw __TestFailure(message: "statusItem.menu is nil")
+    guard let menu = delegate.statusMenu else {
+        throw __TestFailure(message: "statusMenu is nil")
     }
 
     // 1. Conflicting keyEquivalents on status bar items must be removed
@@ -76,18 +76,18 @@ runner.run("p0_1_menu_autohide_and_sync") {
         }
     }
 
-    // 2. Width preset checkmarks must sync on menuWillOpen
+    // 2. Width preset checkmarks must sync on prepareStatusMenu
     delegate.drawerWidth = 680
-    delegate.menuWillOpen(menu)
+    delegate.prepareStatusMenu(menu)
     if let widthSub = menu.items.first(where: { $0.submenu != nil && $0.title.contains("宽度") })?.submenu {
         let item680 = widthSub.items.first { $0.tag == 680 }
         let item520 = widthSub.items.first { $0.tag == 520 }
-        try expect(item680?.state == .on, "Expected 680px width preset to be checked (.on) in menuWillOpen")
-        try expect(item520?.state == .off, "Expected 520px width preset to be unchecked (.off) in menuWillOpen")
+        try expect(item680?.state == .on, "Expected 680px width preset to be checked (.on) in prepareStatusMenu")
+        try expect(item520?.state == .off, "Expected 520px width preset to be unchecked (.off) in prepareStatusMenu")
     } else {
         throw __TestFailure(message: "Could not find width preset submenu")
     }
-    (delegate as NSMenuDelegate).menuDidClose?(menu)
+    delegate.isStatusMenuOpen = false
 
     // 3. Opening status menu while drawer is visible & unpinned must NOT auto-hide drawer
     delegate.isPinned = false
@@ -95,12 +95,12 @@ runner.run("p0_1_menu_autohide_and_sync") {
     settleAnimation(delegate)
     try expect(delegate.panel.isVisible, "Drawer failed to become visible")
 
-    delegate.menuWillOpen(menu)
+    delegate.prepareStatusMenu(menu)
     delegate.panel.resignKey()
     spinRunLoop(seconds: 0.35)
-    try expect(delegate.panel.isVisible && !delegate.isAnimating, "Drawer auto-hid while status menu was open (resignKey during menuWillOpen)")
+    try expect(delegate.panel.isVisible && !delegate.isAnimating, "Drawer auto-hid while status menu was open (resignKey during prepareStatusMenu)")
 
-    (delegate as NSMenuDelegate).menuDidClose?(menu)
+    delegate.isStatusMenuOpen = false
     delegate.hideDrawer()
     settleAnimation(delegate)
 }

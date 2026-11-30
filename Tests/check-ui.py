@@ -104,19 +104,27 @@ runner.run("ui_3_goal_toast_once_per_day") {
 }
 
 // -------------------------------------------------------------------------
-runner.run("ui_4_status_menu_summary_and_icons") {
+runner.run("ui_4_status_menu_summary_and_details") {
     UserDefaults.standard.set(20, forKey: "WeReadDailyGoalMinutes")
     let delegate = makeDelegate()
-    guard let menu = delegate.statusItem.menu else { throw __TestFailure(message: "status menu missing") }
-    delegate.menuWillOpen(menu)
-    try expect(menu.items.first?.view is StatsMenuSummaryView, "first menu item should host the summary card view")
-    try expect(delegate.statsSummaryView?.stats?.goalMinutes == 20, "summary card should reflect the daily goal")
+    guard let menu = delegate.statusMenu else { throw __TestFailure(message: "status menu missing") }
+    delegate.maxHeightRatio = 0.85
+    delegate.themeMode = .dark
+    delegate.prepareStatusMenu(menu)
+    guard let summary = delegate.statsSummaryView else { throw __TestFailure(message: "reading summary missing") }
+    let popover = StatusMenuPopover(menu: menu, summary: summary, onClose: {})
+    try expect(summary.frame.maxY == popover.contentSize.height, "reading summary should sit at the top")
+    try expect(summary.stats?.goalMinutes == 20, "summary should reflect the daily goal")
     let prefs = menu.items.first { $0.action == #selector(AppDelegate.openPreferences) }
     try expect(prefs?.keyEquivalent == ",", "Preferences item should show ⌘,")
-    for action in [#selector(AppDelegate.toggleDrawer), #selector(AppDelegate.goShelf), #selector(AppDelegate.openStatsDashboard)] {
-        try expect(menu.items.first { $0.action == action }?.image != nil, "menu item \(action) should have an icon")
-    }
-    (delegate as NSMenuDelegate).menuDidClose?(menu)
+    let submenus = menu.items.filter { $0.submenu != nil }
+    try expect(submenus.count == 4, "Status menu should present the four layout and theme submenus")
+    try expect(submenus.allSatisfy { $0.representedObject is String && $0.badge == nil }, "Submenu values should be plain text")
+    let heights = submenus.first { $0.title == "抽屉高度" }?.submenu?.items ?? []
+    try expect(heights.filter { $0.state == .on }.map(\.tag) == [85], "Height submenu should check the current preset")
+    let themes = submenus.first { $0.title == "外观主题" }?.submenu?.items ?? []
+    try expect(themes.filter { $0.state == .on }.map(\.action) == [#selector(AppDelegate.setThemeDark)], "Theme submenu should check the current mode")
+    delegate.isStatusMenuOpen = false
 }
 
 // -------------------------------------------------------------------------
@@ -198,7 +206,7 @@ def main() -> int:
         "ui_1": "ui_1_longest_streak_and_goal_metrics",
         "ui_2": "ui_2_daily_goal_persistence_and_clamp",
         "ui_3": "ui_3_goal_toast_once_per_day",
-        "ui_4": "ui_4_status_menu_summary_and_icons",
+        "ui_4": "ui_4_status_menu_summary_and_details",
         "ui_5": "ui_5_top_bar_titles_and_progress",
         "ui_6": "ui_6_page_info_and_catalog_checklist",
         "ui_8": "ui_8_font_picker_inline_in_preferences",

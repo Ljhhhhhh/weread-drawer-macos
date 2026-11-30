@@ -6,8 +6,10 @@ import ServiceManagement
 import SwiftUI
 import Sparkle
 
-class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuDelegate, NSWindowDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate {
     var statusItem: NSStatusItem!
+    var statusMenu: NSMenu?
+    var statusMenuPopover: StatusMenuPopover?
     var panel: WeReadPanel!
     var handles: [(screen: NSScreen, panel: HandlePanel)] = []
     var drawerScreen: NSScreen?
@@ -73,7 +75,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     var dailySeconds: [String: Double] = [:]
     var dailyOpenCounts: [String: Int] = [:]
     var currentSessionStartTime: Date?
-    var statsMenuItem: NSMenuItem?
     var statsSummaryView: StatsMenuSummaryView?
     var statsWindowController: NSWindowController?
     var isStatusMenuOpen = false
@@ -447,7 +448,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             lastReadingActivityTime = currentSessionStartTime
             UserDefaults.standard.set(dailyOpenCounts, forKey: "WeReadDailyOpenCounts")
             UserDefaults.standard.set(openCount, forKey: "WeReadTotalOpenCount")
-            updateStatsMenuItem()
+            updateStatsMenuSummary()
         }
         let visible = screen.visibleFrame
         let target = targetFrame(for: screen)
@@ -514,6 +515,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     func applyCurrentTheme() {
         // 整个应用（偏好设置、统计等窗口）跟随所选主题；「跟随系统」时交还系统决定。
         NSApp.appearance = themeMode == .auto ? nil : NSAppearance(named: themeMode == .dark ? .darkAqua : .aqua)
+        statusMenuPopover?.appearance = NSApp.appearance
         let dark = isEffectiveDark()
         panel.appearance = dark ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua)
         webView?.appearance = panel.appearance

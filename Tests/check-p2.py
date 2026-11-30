@@ -19,7 +19,7 @@ final class P2AppDelegate: AppDelegate {}
 let runner = __TestRunner()
 
 // -------------------------------------------------------------------------
-// P2-1: Stats menu bar SF Symbol (no Emoji 📊), compact stats dashboard window
+// P2-1: Status menu summary and compact stats dashboard window
 // -------------------------------------------------------------------------
 runner.run("p2_1_stats_polish") {
     let delegate = P2AppDelegate()
@@ -27,11 +27,7 @@ runner.run("p2_1_stats_polish") {
     delegate.setupStatusItem()
     delegate.setupPanel()
 
-    guard let menu = delegate.statusItem.menu, let firstItem = menu.items.first else {
-        throw __TestFailure(message: "statusItem.menu missing stats item")
-    }
-    try expect(!firstItem.title.contains("📊"), "Stats menu item should use SF Symbol template image instead of Emoji '📊'")
-    try expect(firstItem.image != nil, "Stats menu item should have an SF Symbol NSImage")
+    try expect(delegate.statsSummaryView != nil, "Status menu should have a reading summary")
 
     delegate.openStatsDashboard()
     spinRunLoop(seconds: 0.1)
@@ -73,8 +69,8 @@ runner.run("p2_3_hotkeys_and_preferences") {
     delegate.setupPanel()
     delegate.setupGlobalHotKey()
 
-    guard let menu = delegate.statusItem.menu else {
-        throw __TestFailure(message: "statusItem.menu is nil")
+    guard let menu = delegate.statusMenu else {
+        throw __TestFailure(message: "statusMenu is nil")
     }
     let hasPrefs = menu.items.contains { $0.title.contains("偏好设置") || $0.title.contains("设置") }
     try expect(hasPrefs, "Status menu missing unified '偏好设置…' entry")
