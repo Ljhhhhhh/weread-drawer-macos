@@ -31,6 +31,6 @@
 
 ## 从源码运行
 
-安装 Xcode Command Line Tools 后，在项目目录运行 `make run`。首次构建会下载 Sparkle。
+安装 Xcode 后，在项目目录运行 `make run`。首次构建会下载并编译 Sparkle。
 
 [发布指南](docs/releasing.md) · [MIT 许可证](LICENSE)

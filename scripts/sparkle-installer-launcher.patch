@@ -1,0 +1,30 @@
+--- a/InstallerLauncher/SUInstallerLauncher.m
++++ b/InstallerLauncher/SUInstallerLauncher.m
+@@ -69,7 +69,7 @@
+         CFErrorRef removeError = NULL;
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+-        if (!SMJobRemove(domain, (__bridge CFStringRef)(label), auth, true, &removeError)) {
++        if (!SMJobRemove(domain, (__bridge CFStringRef)(label), auth, false, &removeError)) {
+ #pragma clang diagnostic pop
+             if (removeError != NULL) {
+                 // It's normal for a job to not be found, so this is not an interesting error
+@@ -264,7 +264,7 @@
+         CFErrorRef removeError = NULL;
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+-        if (!SMJobRemove(domain, (__bridge CFStringRef)(label), auth, true, &removeError)) {
++        if (!SMJobRemove(domain, (__bridge CFStringRef)(label), auth, false, &removeError)) {
+ #pragma clang diagnostic pop
+             if (removeError != NULL) {
+                 // It's normal for a job to not be found, so this is not an interesting error
+@@ -399,7 +399,8 @@
+ // Note: do not pass information which can we compute ourselves here, such as paths to the installer and progress agent tools
+ - (void)launchInstallerWithHostBundlePath:(NSString *)hostBundlePath mainBundlePath:(NSString *)mainBundlePath installationType:(NSString *)installationType allowingDriverInteraction:(BOOL)allowingDriverInteraction completion:(void (^)(SUInstallerLauncherStatus, BOOL))completionHandler
+ {
+-    dispatch_async(dispatch_get_main_queue(), ^{
++    // ServiceManagement can stall while removing an old installer job.
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+         if (completionHandler == NULL) {
+             SULog(SULogLevelError, @"Error: Failed to retrieve completionHandler (nil)");
+             return;
