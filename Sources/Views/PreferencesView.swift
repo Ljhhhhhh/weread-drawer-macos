@@ -134,7 +134,7 @@ struct PreferencesView: View {
                 }
             }
             SettingsGroup {
-                SettingsRow(title: "隐藏后释放网页内存", subtitle: "释放后再次打开会先显示上次页面快照") {
+                SettingsRow(title: "隐藏后释放网页内存", subtitle: "部分分页阅读器会保持载入，以保留当前页") {
                     Picker("隐藏后释放网页内存", selection: $model.releaseMinutes) {
                         ForEach(PreferencesModel.releaseOptions, id: \.minutes) { option in
                             Text(option.title).tag(option.minutes)

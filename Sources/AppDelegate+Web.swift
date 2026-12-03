@@ -71,30 +71,28 @@ extension AppDelegate {
     func resumeWebView() {
         webViewReleaseTimer?.invalidate()
         webViewReleaseTimer = nil
+        webViewReleaseRequest = nil
         guard webView == nil else {
             hideSnapshot = nil
             return
         }
         setupWebView()
         showSnapshotPlaceholder()
-        scrollToRestore = suspendedScroll
         if let url = suspendedURL {
-            webView?.load(URLRequest(url: url))
+            if let navigation = webView?.load(URLRequest(url: url)), !suspendedPosition.isEmpty {
+                positionToRestore = (navigation, url, suspendedPosition)
+            }
         } else {
             loadWeRead()
         }
         suspendedURL = nil
-        suspendedScroll = nil
+        suspendedPosition = []
     }
 
     func scheduleWebViewRelease() {
         webViewReleaseTimer?.invalidate()
         webViewReleaseTimer = nil
-        suspendedScroll = nil
-        webView?.evaluateJavaScript("[window.scrollX, window.scrollY]") { [weak self] result, _ in
-            guard let self = self, !self.panel.isVisible else { return }
-            self.suspendedScroll = result as? [Double]
-        }
+        webViewReleaseRequest = nil
         let interval = webViewReleaseInterval
         guard interval > 0 else { return }
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
@@ -105,10 +103,36 @@ extension AppDelegate {
     }
 
     /// 释放隐藏中的 WebView；保留 URL、滚动位置与快照，下次打开时以快照垫底。
-    func releaseWebView() {
+    func releaseWebView(force: Bool = false) {
         webViewReleaseTimer?.invalidate()
         webViewReleaseTimer = nil
-        guard !panel.isVisible, let webView = webView else { return }
+        guard !panel.isVisible, let webView else { return }
+        if force {
+            webViewReleaseRequest = nil
+            suspendedPosition = []
+            discardWebView(webView)
+            return
+        }
+        guard webViewReleaseRequest == nil else { return }
+        let request = UUID()
+        let url = webView.url
+        webViewReleaseRequest = request
+        webView.callAsyncJavaScript(Self.readingPositionScript, arguments: ["action": "capture"], in: nil, in: .page) { [weak self, weak webView] result in
+            guard let self, self.webViewReleaseRequest == request else { return }
+            self.webViewReleaseRequest = nil
+            guard let webView, webView === self.webView, !self.panel.isVisible, webView.url == url else { return }
+            if case .success(let value) = result, let position = value as? [String: Any] {
+                guard position["retain"] as? Bool != true else { return }
+                self.suspendedPosition = position["positions"] as? [[Any]] ?? []
+            } else if url?.host == "weread.qq.com", url?.path.hasPrefix("/web/reader/") == true, webView.isPaginatedReader {
+                return
+            }
+            self.discardWebView(webView)
+        }
+    }
+
+    private func discardWebView(_ webView: WeReadWebView) {
+        cancelLoadingRecoveryCheck()
         suspendedURL = webView.url
         suspendedSnapshot = hideSnapshot
         hideSnapshot = nil
@@ -121,6 +145,7 @@ extension AppDelegate {
         }
         webView.removeFromSuperview()
         self.webView = nil
+        positionToRestore = nil
         topBar?.setCatalogOpen(false)
         readingFont.isApplying = false
         updateCatalogButtonVisibility()
@@ -178,26 +203,84 @@ extension AppDelegate {
         updateCatalogButtonVisibility()
         applyReadingFont()
         syncDrawerSide()
-        removeSnapshotPlaceholder()
-        if let scroll = scrollToRestore, scroll.count == 2, scroll.allSatisfy({ $0.isFinite }) {
-            scrollToRestore = nil
-            webView.evaluateJavaScript("window.scrollTo(\(scroll[0]), \(scroll[1]))", completionHandler: nil)
+        guard let position = positionToRestore, position.navigation === navigation else {
+            removeSnapshotPlaceholder()
+            return
+        }
+        positionToRestore = nil
+        guard webView.url == position.url else { return removeSnapshotPlaceholder() }
+        let placeholder = snapshotPlaceholder
+        webView.callAsyncJavaScript(Self.readingPositionScript,
+            arguments: ["action": "restore", "positions": position.offsets], in: nil, in: .page) { [weak self, weak webView, weak placeholder] _ in
+            guard let self, webView === self.webView, self.snapshotPlaceholder === placeholder else { return }
+            self.removeSnapshotPlaceholder()
         }
     }
 
+    static var readingPositionScript: String { WebScriptLoader.source("reading-position.js") }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         guard webView === self.webView else { return }
+        if positionToRestore?.navigation === navigation { positionToRestore = nil }
         removeSnapshotPlaceholder()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard webView === self.webView else { return }
+        if positionToRestore?.navigation === navigation { positionToRestore = nil }
         removeSnapshotPlaceholder()
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === self.webView else { return }
+        cancelLoadingRecoveryCheck()
         self.webView?.hasReadingFontOverride = false
+    }
+
+    func cancelLoadingRecoveryCheck() {
+        loadingRecoveryTimer?.invalidate()
+        loadingRecoveryTimer = nil
+        loadingRecoveryRequest = nil
+    }
+
+    /// 展开已常驻的阅读页后检测是否长时间卡在微信读书加载态；连续两次确认仍在加载则自动刷新恢复。
+    func scheduleLoadingRecoveryCheck(confirming: Bool = false) {
+        cancelLoadingRecoveryCheck()
+        guard let panel, panel.isVisible, let webView,
+              let url = webView.url, url.host == "weread.qq.com", url.path.hasPrefix("/web/reader/") else { return }
+        if let last = lastLoadingRecoveryTime, Date().timeIntervalSince(last) < loadingRecoveryCooldown { return }
+        let delay = confirming ? loadingRecoveryConfirmDelay : loadingRecoveryInitialDelay
+        let request = UUID()
+        loadingRecoveryRequest = request
+        let timer = Timer(timeInterval: max(0.05, delay), repeats: false) { [weak self, weak webView] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.loadingRecoveryRequest == request else { return }
+                self.loadingRecoveryTimer = nil
+                guard let panel = self.panel, panel.isVisible,
+                      let webView, webView === self.webView,
+                      !webView.isLoading, webView.url == url else {
+                    self.loadingRecoveryRequest = nil
+                    return
+                }
+                webView.callAsyncJavaScript(Self.readingPositionScript, arguments: ["action": "isLoading"], in: nil, in: .page) { [weak self, weak webView] result in
+                    guard let self, self.loadingRecoveryRequest == request else { return }
+                    self.loadingRecoveryRequest = nil
+                    guard let panel = self.panel, panel.isVisible,
+                          let webView, webView === self.webView,
+                          !webView.isLoading, webView.url == url else { return }
+                    guard case .success(let value) = result, (value as? Bool) == true else { return }
+                    if !confirming {
+                        self.scheduleLoadingRecoveryCheck(confirming: true)
+                    } else {
+                        self.lastLoadingRecoveryTime = Date()
+                        NSLog("[WeReadDrawer] 检测到阅读页长时间停留在加载中，自动刷新恢复")
+                        webView.reload()
+                    }
+                }
+            }
+        }
+        loadingRecoveryTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func updateCatalogButtonVisibility() {
@@ -266,8 +349,9 @@ extension AppDelegate {
     }
 
     @objc func goShelf() {
+        cancelLoadingRecoveryCheck()
         resumeWebView()
-        scrollToRestore = nil
+        positionToRestore = nil
         if let url = URL(string: "https://weread.qq.com/web/shelf") { webView?.load(URLRequest(url: url)) }
         if !panel.isVisible { scheduleWebViewRelease() }
     }

@@ -26,9 +26,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     var systemObservers: [NSObjectProtocol] = []
     var webViewURLObservation: NSKeyValueObservation?
     var webViewReleaseTimer: Timer?
+    var webViewReleaseRequest: UUID?
+    var loadingRecoveryTimer: Timer?
+    var loadingRecoveryRequest: UUID?
+    var lastLoadingRecoveryTime: Date?
+    var loadingRecoveryInitialDelay: TimeInterval = 1.5
+    var loadingRecoveryConfirmDelay: TimeInterval = 3.0
+    var loadingRecoveryCooldown: TimeInterval = 30
     var suspendedURL: URL?
-    var suspendedScroll: [Double]?
-    var scrollToRestore: [Double]?
+    var suspendedPosition: [[Any]] = []
+    var positionToRestore: (navigation: WKNavigation, url: URL, offsets: [[Any]])?
     var drawerWidth: CGFloat = 520
     var maxHeightRatio: CGFloat = 1.0
     var verticalAlignment: VerticalAlignment = .bottom
@@ -106,7 +113,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let panel = self.panel, !panel.isVisible, self.webView != nil else { return }
-                self.releaseWebView()
+                let isCritical = self.memoryPressureSource?.data.contains(.critical) == true
+                self.releaseWebView(force: isCritical)
             }
         }
         source.resume()
@@ -220,16 +228,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func setupHandle() {
-        for handle in handles {
-            (handle.panel.contentView as? HandleView)?.resetHover()
-            handle.panel.close()
-        }
-        handles = NSScreen.screens.map { screen in
+        let existingPanels = handles.map(\.panel)
+        let screens = NSScreen.screens
+        handles = screens.enumerated().map { index, screen in
             let frame = screen.visibleFrame
             let handleWidth: CGFloat = 16
             let handleHeight = min(100.0, frame.height)
-            let handlePanel = HandlePanel(contentRect: NSRect(x: isLeft ? frame.minX : frame.maxX - handleWidth, y: handleOriginY(in: frame, height: handleHeight), width: handleWidth, height: handleHeight))
-            let handleView = HandleView(frame: NSRect(x: 0, y: 0, width: handleWidth, height: handleHeight))
+            let rect = NSRect(x: isLeft ? frame.minX : frame.maxX - handleWidth, y: handleOriginY(in: frame, height: handleHeight), width: handleWidth, height: handleHeight)
+            let handlePanel: HandlePanel
+            let handleView: HandleView
+            if index < existingPanels.count {
+                handlePanel = existingPanels[index]
+                handlePanel.setFrame(rect, display: true)
+                if let existingView = handlePanel.contentView as? HandleView {
+                    handleView = existingView
+                    handleView.resetHover()
+                } else {
+                    handleView = HandleView(frame: NSRect(x: 0, y: 0, width: handleWidth, height: handleHeight))
+                    handlePanel.contentView = handleView
+                }
+            } else {
+                handlePanel = HandlePanel(contentRect: rect)
+                handleView = HandleView(frame: NSRect(x: 0, y: 0, width: handleWidth, height: handleHeight))
+                handlePanel.contentView = handleView
+            }
             let open: () -> Void = { [weak self] in self?.showDrawer(on: screen) }
             handleView.onClick = open
             handleView.isLeft = isLeft
@@ -237,8 +259,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             handleView.toolTip = hoverToOpenEnabled ? "点击或悬停打开；拖动可调整位置" : "点击打开；拖动可调整位置"
             handleView.onDrop = { [weak self] point in self?.handleDropped(at: point) }
             handleView.onHoverOpen = open
-            handlePanel.contentView = handleView
             return (screen, handlePanel)
+        }
+        for unusedPanel in existingPanels.dropFirst(screens.count) {
+            if let view = unusedPanel.contentView as? HandleView {
+                view.resetHover()
+                view.onClick = nil
+                view.onDrop = nil
+                view.onHoverOpen = nil
+            }
+            unusedPanel.contentView = nil
+            unusedPanel.orderOut(nil)
+            unusedPanel.close()
         }
         showHandle()
     }
@@ -469,6 +501,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             self?.isAnimating = false
             self?.applyCurrentTheme()
             self?.startGoalChecks()
+            self?.scheduleLoadingRecoveryCheck()
         })
     }
 
@@ -477,6 +510,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         saveVerticalAlignment()
         recordSessionTime()
         stopGoalChecks()
+        cancelLoadingRecoveryCheck()
         captureHideSnapshot()
         drawerWidth = panel.frame.width
         UserDefaults.standard.set(Double(drawerWidth), forKey: "WeReadDrawerWidth")

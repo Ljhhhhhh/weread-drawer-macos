@@ -212,6 +212,88 @@ runner.run("p1_5_pageturn_hud_toggle") {
     )
 }
 
+runner.run("p1_6_reading_position_after_release") {
+    let delegate = P1AppDelegate()
+    delegate.setupPanel()
+    delegate.setupWebView()
+
+    func scroll(_ expression: String) -> Int? {
+        var finished = false
+        var value: Int?
+        delegate.webView?.evaluateJavaScript(expression) { result, _ in
+            value = (result as? NSNumber)?.intValue
+            finished = true
+        }
+        _ = waitUntil(timeout: 1) { finished }
+        return value
+    }
+
+    let reader = "document.querySelector('.readerChapterContent')"
+    let scrollLeft = "\(reader).scrollLeft"
+    let html = """
+        <!doctype html><div class="readerChapterContent" style="width:250px;overflow:auto">
+        <div id="content" style="height:40px"></div></div>
+        <script>setTimeout(() => document.querySelector('#content').style.width = '2500px', 600)</script>
+        """
+    let url = URL(string: "data:text/html;base64," + Data(html.utf8).base64EncodedString())!
+    delegate.webView?.load(URLRequest(url: url))
+    try expect(waitUntil { scroll("\(reader).scrollWidth") == 2500 }, "Delimited reader did not load")
+    try expect(scroll("\(scrollLeft) = 700; \(scrollLeft)") == 700, "Could not position the reader")
+    delegate.releaseWebView()
+    try expect(waitUntil { delegate.webView == nil }, "Scrollable reader should release")
+    delegate.resumeWebView()
+    try expect(waitUntil { scroll(scrollLeft) == 700 }, "Restored before the inner reader finished layout")
+
+    let canvas = "<!doctype html><div class='wr_horizontalReader'><canvas></canvas></div>"
+    delegate.webView?.loadHTMLString(canvas, baseURL: nil)
+    try expect(waitUntil { scroll("document.querySelectorAll('canvas').length") == 1 }, "Canvas reader did not load")
+    let retained = delegate.webView
+    delegate.releaseWebView()
+    try expect(waitUntil { delegate.webViewReleaseRequest == nil }, "Release did not check the page state")
+    delegate.resumeWebView()
+    try expect(delegate.webView === retained, "Canvas reader should keep its in-memory page")
+
+    // Critical memory pressure (force: true) must still discard a retained canvas reader.
+    delegate.releaseWebView(force: true)
+    try expect(delegate.webView == nil, "Forced release should discard retained canvas reader")
+    delegate.resumeWebView()
+
+    // A horizontal canvas reader stuck in its loading/prerender state must NOT be retained.
+    let stuckHTML = """
+        <!doctype html>
+        <div class="wr_horizontalReader">
+            <div class="readerChapterContentLoading" style="width:40px;height:40px"></div>
+            <div class="renderTargetContainer" style="display:none"><canvas></canvas></div>
+        </div>
+        """
+    delegate.webView?.loadHTMLString(stuckHTML, baseURL: URL(string: "https://weread.qq.com/web/reader/stuck-test")!)
+    try expect(waitUntil { scroll("document.querySelectorAll('.readerChapterContentLoading').length") == 1 }, "Stuck reader fixture did not load")
+    delegate.releaseWebView()
+    try expect(waitUntil { delegate.webView == nil }, "Stuck loading canvas reader should be released instead of retained")
+
+    // Reopening a stuck loading reader page should automatically recover via reload.
+    delegate.setupWebView()
+    delegate.loadingRecoveryInitialDelay = 0.08
+    delegate.loadingRecoveryConfirmDelay = 0.08
+    delegate.loadingRecoveryCooldown = 30
+    delegate.webView?.loadHTMLString(stuckHTML, baseURL: URL(string: "https://weread.qq.com/web/reader/stuck-recover")!)
+    try expect(waitUntil { scroll("document.querySelectorAll('.readerChapterContentLoading').length") == 1 && delegate.webView?.isLoading == false }, "Recovery fixture did not load")
+    delegate.showDrawer()
+    settleAnimation(delegate)
+    try expect(waitUntil(timeout: 2.0) { delegate.lastLoadingRecoveryTime != nil }, "Stuck loading reader did not trigger automatic reload recovery")
+    delegate.hideDrawer()
+    settleAnimation(delegate)
+
+    // Repeated setupHandle() calls (e.g. screen parameter notifications) must reuse existing HandlePanels.
+    delegate.setupHandle()
+    let initialHandlePanels = delegate.handles.map { ObjectIdentifier($0.panel) }
+    for _ in 0..<5 {
+        delegate.setupHandle()
+    }
+    let reusedHandlePanels = delegate.handles.map { ObjectIdentifier($0.panel) }
+    try expect(initialHandlePanels == reusedHandlePanels, "setupHandle() leaked/recreated HandlePanel windows instead of reusing them")
+}
+
 runner.finishAndExit()
 '''
 
@@ -247,6 +329,7 @@ def main() -> int:
         "p1_3": "p1_3_handle_hover_and_position",
         "p1_4": "p1_4_heartbeat_and_retention",
         "p1_5": "p1_5_pageturn_hud_toggle",
+        "p1_6": "p1_6_reading_position_after_release",
     }
     requested = [tok.strip().lower() for tok in args.only.split(",") if tok.strip()]
     resolved = [alias_map.get(tok, tok) for tok in requested]
