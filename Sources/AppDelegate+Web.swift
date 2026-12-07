@@ -79,7 +79,9 @@ extension AppDelegate {
         setupWebView()
         showSnapshotPlaceholder()
         if let url = suspendedURL {
-            if let navigation = webView?.load(URLRequest(url: url)), !suspendedPosition.isEmpty {
+            if let request = Self.readerResumeRequest(for: url) {
+                webView?.load(request)
+            } else if let navigation = webView?.load(URLRequest(url: url)), !suspendedPosition.isEmpty {
                 positionToRestore = (navigation, url, suspendedPosition)
             }
         } else {
@@ -87,6 +89,48 @@ extension AppDelegate {
         }
         suspendedURL = nil
         suspendedPosition = []
+    }
+
+    func syncReaderProgressOnHide() {
+        guard let webView, let url = webView.url, Self.readerResumeRequest(for: url) != nil else { return }
+        let request = UUID()
+        webView.readerProgressSync = .syncing(request)
+        webView.callAsyncJavaScript(WebScriptLoader.source("sync-reader-progress.js"),
+                                    arguments: ["readerURL": url.absoluteString], in: nil, in: .page) { [weak webView] result in
+            guard let webView, webView.readerProgressSync == .syncing(request) else { return }
+            if case .success(let value) = result, value as? Bool == true, webView.url == url {
+                webView.readerProgressSync = .confirmed
+            } else {
+                webView.readerProgressSync = .unconfirmed
+            }
+        }
+    }
+
+    func refreshReaderProgress() {
+        guard let webView, webView.readerProgressSync == .confirmed, !webView.isLoading, let url = webView.url,
+              let request = Self.readerResumeRequest(for: url) else { return }
+        webView.readerProgressSync = .idle
+        if request.url == url {
+            webView.reloadFromOrigin()
+        } else {
+            webView.load(request)
+        }
+    }
+
+    static func readerResumeRequest(for url: URL) -> URLRequest? {
+        let readerPath = "/web/reader/"
+        guard url.scheme == "https", url.host == "weread.qq.com", url.path.hasPrefix(readerPath),
+              url.pathComponents.count == 4,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let book = url.lastPathComponent.prefix { $0 != "k" }
+        guard !book.isEmpty else { return nil }
+        // 去掉章节和段落定位，让微信读书按账号进度打开这本书。
+        components.path = readerPath + book
+        let query = components.queryItems?.filter { !["offset", "jumpType", "st", "initQuid"].contains($0.name) }
+        components.queryItems = query?.isEmpty == false ? query : nil
+        components.fragment = nil
+        guard let resumeURL = components.url else { return nil }
+        return URLRequest(url: resumeURL, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     func scheduleWebViewRelease() {
@@ -107,6 +151,10 @@ extension AppDelegate {
         webViewReleaseTimer?.invalidate()
         webViewReleaseTimer = nil
         guard !panel.isVisible, let webView else { return }
+        switch webView.readerProgressSync {
+        case .syncing, .unconfirmed: return
+        case .idle, .confirmed: break
+        }
         if force {
             webViewReleaseRequest = nil
             suspendedPosition = []
@@ -235,6 +283,8 @@ extension AppDelegate {
         guard webView === self.webView else { return }
         cancelLoadingRecoveryCheck()
         self.webView?.hasReadingFontOverride = false
+        self.webView?.readerProgressSync = .idle
+        self.webView?.isCatalogOpen = false
     }
 
     func cancelLoadingRecoveryCheck() {

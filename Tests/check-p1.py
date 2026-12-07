@@ -294,6 +294,84 @@ runner.run("p1_6_reading_position_after_release") {
     try expect(initialHandlePanels == reusedHandlePanels, "setupHandle() leaked/recreated HandlePanel windows instead of reusing them")
 }
 
+final class ReaderResumeTestDelegate: AppDelegate {
+    var interceptResumeRequests = false
+    var resumeRequests: [URLRequest] = []
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if interceptResumeRequests && action.request.url?.host == "weread.qq.com" {
+            resumeRequests.append(action.request)
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+}
+
+runner.run("p1_7_reader_progress_on_reopen") {
+    let delegate = ReaderResumeTestDelegate()
+    delegate.setupPanel()
+    delegate.setupWebView()
+    delegate.setupDrawerControls()
+
+    let olderURL = URL(string: "https://weread.qq.com/web/reader/31a329f0723d447031ae2bfkchapter?offset=700&st=search&wtype=book#old")!
+    let expectedURL = URL(string: "https://weread.qq.com/web/reader/31a329f0723d447031ae2bf?wtype=book")!
+    let fixture = """
+        <!doctype html><div id="app" class="readerChapterContent">Reading page</div>
+        <script>
+        const app = document.getElementById('app');
+        const book = { chapterUid: 1, chapterOffset: 0, updateTime: 100 };
+        app.__vue__ = {
+            $el: app, $children: [], needReportReadingProgress: true, user: { vid: 1 },
+            computeProgressData: () => ({ offset: 700, content: 'Last paragraph', progress: 20 }),
+            $store: {
+                state: { reader: { bookId: '123', currentChapter: { chapterUid: 1 },
+                    chapterContentState: 'DONE', progress: { book } } }, getters: {},
+                dispatch: async (action, { progressData }) => {
+                    if (action === 'fetchReaderBookRead') book.chapterOffset = progressData.offset;
+                }
+            }
+        };
+        window.fetch = async () => ({ ok: true, json: async () => ({ book: { ...book } }) });
+        </script>
+        """
+    delegate.webView?.loadHTMLString(fixture, baseURL: olderURL)
+    try expect(waitUntil { delegate.webView?.url == olderURL && delegate.webView?.isLoading == false },
+               "Reader fixture did not load")
+    delegate.interceptResumeRequests = true
+
+    delegate.showDrawer()
+    settleAnimation(delegate)
+    try expect(delegate.resumeRequests.isEmpty, "Initial opening must not restart the reader")
+    delegate.hideDrawer()
+    settleAnimation(delegate)
+    try expect(waitUntil { delegate.webView?.readerProgressSync == .confirmed }, "Closing should confirm the new reading position before reloading")
+    delegate.showDrawer()
+    settleAnimation(delegate)
+    try expect(delegate.resumeRequests.map { $0.url } == [expectedURL],
+               "Reopening a retained reader should request the book once without the old chapter or offset")
+    delegate.showDrawer()
+    settleAnimation(delegate)
+    try expect(delegate.resumeRequests.count == 1, "An already visible drawer should not request progress again")
+
+    delegate.hideDrawer()
+    settleAnimation(delegate)
+    try expect(waitUntil { delegate.webView?.readerProgressSync == .confirmed }, "Closing again should recognize the existing cloud position")
+    delegate.releaseWebView(force: true)
+    try expect(delegate.webView == nil, "Reader fixture should release")
+    delegate.suspendedPosition = [["", 0, 700]]
+    delegate.showDrawer()
+    settleAnimation(delegate)
+    try expect(delegate.resumeRequests.map { $0.url } == [expectedURL, expectedURL],
+               "Recreating the released reader should request the same book")
+    try expect(delegate.resumeRequests.last?.cachePolicy == .reloadIgnoringLocalCacheData,
+               "Recreating the released reader should bypass the old cached page")
+    try expect(delegate.positionToRestore == nil, "Local scrolling must not override WeRead progress")
+    delegate.hideDrawer()
+    settleAnimation(delegate)
+}
+
 runner.finishAndExit()
 '''
 
@@ -330,6 +408,7 @@ def main() -> int:
         "p1_4": "p1_4_heartbeat_and_retention",
         "p1_5": "p1_5_pageturn_hud_toggle",
         "p1_6": "p1_6_reading_position_after_release",
+        "p1_7": "p1_7_reader_progress_on_reopen",
     }
     requested = [tok.strip().lower() for tok in args.only.split(",") if tok.strip()]
     resolved = [alias_map.get(tok, tok) for tok in requested]

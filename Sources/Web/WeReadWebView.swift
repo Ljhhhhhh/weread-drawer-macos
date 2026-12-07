@@ -2,6 +2,10 @@ import Cocoa
 import WebKit
 
 class WeReadWebView: WKWebView {
+    enum ReaderProgressSync: Equatable {
+        case idle, syncing(UUID), confirmed, unconfirmed
+    }
+
     var onScrollPage: ((Bool) -> Void)?
     var canTurnPage: (() -> Bool)?
     var onUserActivity: (() -> Void)?
@@ -10,6 +14,7 @@ class WeReadWebView: WKWebView {
         didSet { if isCatalogOpen != oldValue { onCatalogOpenChange?(isCatalogOpen) } }
     }
     var hasReadingFontOverride = false
+    var readerProgressSync = ReaderProgressSync.idle
     var isWheelPageTurnEnabled: Bool = true
     /// 页面内笔记、搜索、弹窗等浮层可见时放行原生滚动。
     var isScrollOverlayActive = false

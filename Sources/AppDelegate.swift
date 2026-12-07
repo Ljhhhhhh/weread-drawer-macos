@@ -473,6 +473,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }
         drawerScreen = screen
         if !panel.isVisible {
+            refreshReaderProgress()
             openCount += 1
             let today = todayKey()
             dailyOpenCounts[today, default: 0] += 1
@@ -507,6 +508,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
 
     func hideDrawer() {
         guard !isAnimating && panel.isVisible else { return }
+        syncReaderProgressOnHide()
         saveVerticalAlignment()
         recordSessionTime()
         stopGoalChecks()
