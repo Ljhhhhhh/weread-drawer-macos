@@ -6,6 +6,12 @@ class WeReadWebView: WKWebView {
         case idle, syncing(UUID), confirmed, unconfirmed
     }
 
+    var canSwipeToHide: (() -> Bool)?
+    var onSwipeToHide: (() -> Void)?
+    var isLeftDrawer = false
+    private var horizontalTravel: CGFloat = 0
+    private var verticalTravel: CGFloat = 0
+    private var swipeConsumed = false
     var onScrollPage: ((Bool) -> Void)?
     var canTurnPage: (() -> Bool)?
     var onUserActivity: (() -> Void)?
@@ -26,7 +32,32 @@ class WeReadWebView: WKWebView {
     private let trackpadPageThreshold: CGFloat = 36
 
     override func scrollWheel(with event: NSEvent) {
-        onUserActivity?()
+        if event.momentumPhase.isEmpty { onUserActivity?() }
+        // 横向手势与纵向翻页互斥，目录、笔记、选区、惯性事件均不参与。
+        if event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty, !event.phase.isEmpty {
+            if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+                resetPreciseGesture()
+                horizontalTravel = 0
+                verticalTravel = 0
+                swipeConsumed = false
+            }
+            if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+                resetPreciseGesture()
+                if swipeConsumed { return }
+            } else if !isCatalogOpen && !isScrollOverlayActive && !preciseGestureTriggered && canSwipeToHide?() == true {
+                let dx = event.scrollingDeltaX * (event.isDirectionInvertedFromDevice ? 1 : -1)
+                horizontalTravel += dx * (isLeftDrawer ? -1 : 1)
+                verticalTravel += abs(event.scrollingDeltaY)
+                if abs(horizontalTravel) > max(6, verticalTravel * 1.6) {
+                    if !swipeConsumed && horizontalTravel >= 90 {
+                        swipeConsumed = true
+                        onSwipeToHide?()
+                    }
+                    return
+                }
+                if swipeConsumed { return }
+            }
+        }
         guard event.momentumPhase.isEmpty,
               isWheelPageTurnEnabled,
               !isCatalogOpen,

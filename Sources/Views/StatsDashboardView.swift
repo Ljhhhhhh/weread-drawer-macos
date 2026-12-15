@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// 方案 C 阅读统计：今日目标环 + 一周打卡 + 小卡片 + 带目标虚线的每日柱状图。
+/// 阅读统计。连续阅读与每日目标按不同阈值计算。
 struct StatsDashboardView: View {
     static let windowSize = CGSize(width: 480, height: 440)
     let stats: ReadingStatsSnapshot
@@ -23,18 +23,13 @@ struct StatsDashboardView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("阅读统计").font(.rounded(22, weight: .heavy))
+                    Text("阅读统计").font(.system(size: 22, weight: .semibold))
                     Text(Self.dateFormatter.string(from: Date()))
                         .font(.system(size: 12))
                         .foregroundStyle(Color.brandSecondary)
                 }
                 Spacer()
-                Picker("统计范围", selection: $range) {
-                    ForEach(StatsRange.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                ChoiceStrip(label: "统计范围", selection: $range, options: StatsRange.allCases.map { ($0, $0.title) })
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -42,7 +37,7 @@ struct StatsDashboardView: View {
                 VStack(spacing: 12) {
                     streakCard
                     HStack(spacing: 12) {
-                        smallCard(title: range == .week ? "本周" : "近 30 天", value: formatReadingDuration(minutes: stats.totalMinutes(in: range)))
+                        smallCard(title: range.title, value: formatReadingDuration(minutes: stats.totalMinutes(in: range)))
                         smallCard(title: "累计", value: formatReadingDuration(minutes: stats.totalMinutes))
                     }
                 }
@@ -83,8 +78,10 @@ struct StatsDashboardView: View {
     private var streakCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("连续阅读 \(Text("\(stats.streakDays) 天").foregroundColor(.brandWarm))")
+                Text("连续阅读 \(Text("\(stats.streakDays) 天").foregroundColor(.brandAccent))")
                     .font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Text("满 1 分钟计一天").font(.system(size: 10)).foregroundStyle(Color.brandSecondary)
                 Spacer()
                 Text("最长 \(stats.longestStreak) 天")
                     .font(.system(size: 11))
@@ -113,6 +110,7 @@ struct StatsDashboardView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("每日阅读").font(.system(size: 12, weight: .semibold))
+                Text("目标 \(stats.goalMinutes) 分钟").font(.system(size: 11)).foregroundStyle(Color.brandWarm)
                 Spacer()
                 Group {
                     if let day = hoveredDay {
@@ -149,7 +147,7 @@ struct StatsDashboardView: View {
             AxisMarks { value in
                 if let key = value.as(String.self), let index = days.firstIndex(where: { $0.dateKey == key }),
                    range == .week || (days.count - 1 - index) % 7 == 0 {
-                    AxisValueLabel {
+                    AxisValueLabel(anchor: .top) {
                         let day = days[index]
                         Text(range == .week && !day.weekdayLabel.isEmpty ? (day.isToday ? "今天" : "周" + day.weekdayLabel) : day.label)
                             .font(.system(size: 10, weight: day.isToday ? .semibold : .regular))

@@ -7,14 +7,14 @@ import SwiftUI
 import Sparkle
 
 extension AppDelegate {
-    /// 正文字体在偏好设置「外观」中直接选择，不再另开窗口。
+    /// 正文字体在偏好设置「阅读」中直接选择，不再另开窗口。
     @objc func openReadingFontPicker() {
         loadReadingFontFamilies()
         preferences.pane = .appearance
         openPreferences()
     }
 
-    /// 首次进入「外观」或系统字体变化时加载已安装字体列表。
+    /// 首次进入「阅读」或系统字体变化时加载已安装字体列表。
     func loadReadingFontFamilies(force: Bool = false) {
         guard force || readingFont.families.isEmpty else { return }
         readingFont.families = ReadingFontFamily.available()
@@ -30,6 +30,13 @@ extension AppDelegate {
         if !family.isEmpty && !readingFont.isApplying && readingFont.message == nil {
             readingFont.message = "已保存。打开书籍后应用。"
         }
+    }
+
+    func setReadingLayout(_ layout: ReadingLayout) {
+        guard layout != readingFont.layout else { return }
+        readingFont.layout = layout
+        UserDefaults.standard.set(layout.settings, forKey: ReadingLayout.key)
+        applyReadingFont()
     }
 
     @objc func readingFontsChanged(_ notification: Notification) {
@@ -53,15 +60,16 @@ extension AppDelegate {
             readingFont.isApplying = false
             return
         }
-        guard !family.isEmpty || webView.hasReadingFontOverride else {
+        let layout = readingFont.layout.settings
+        guard !family.isEmpty || !layout.isEmpty || webView.hasReadingFontOverride else {
             readingFont.isApplying = false
             return
         }
-        if font != nil { webView.hasReadingFontOverride = true }
+        if font != nil || !layout.isEmpty { webView.hasReadingFontOverride = true }
         readingFont.isApplying = true
         webView.callAsyncJavaScript(
             Self.readingFontScript,
-            arguments: ["fontName": font?.fontName ?? "", "request": request],
+            arguments: ["fontName": font?.fontName ?? "", "request": request, "layout": layout],
             in: nil,
             in: .page
         ) { [weak self, weak webView] result in
@@ -69,17 +77,17 @@ extension AppDelegate {
             self.readingFont.isApplying = false
             switch result {
             case .success(let value) where value as? String == "applied":
-                if font == nil { webView.hasReadingFontOverride = false }
+                webView.hasReadingFontOverride = font != nil || !layout.isEmpty
                 if !missing {
                     self.readingFont.message = family.isEmpty ? nil : "已应用到正文。"
                 }
             case .success(let value) where value as? String == "unsupported":
-                self.readingFont.message = "当前页面无法更换正文字体。"
+                self.readingFont.message = "当前页面不支持调整排版。"
             case .success(let value) where value as? String == "fallback":
-                webView.hasReadingFontOverride = false
+                webView.hasReadingFontOverride = !layout.isEmpty
                 self.readingFont.message = "无法使用所选字体，已恢复微信读书默认字体。"
             default:
-                self.readingFont.message = "字体未能应用，请刷新阅读页后重试。"
+                self.readingFont.message = "排版未能应用，请刷新阅读页后重试。"
             }
         }
     }

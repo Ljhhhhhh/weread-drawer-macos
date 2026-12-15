@@ -3,12 +3,8 @@ import Cocoa
 /// 状态栏菜单顶部的阅读摘要，点击打开统计。
 final class StatsMenuSummaryView: NSView {
     static let size = NSSize(width: 310, height: 72)
-    private static let background = DesignTokens.dynamic(
-        "WeReadMenuSummary", light: DesignTokens.rgb(0xFAF4EE), dark: DesignTokens.rgb(0x342A24)
-    )
-    private static let hoverBackground = DesignTokens.dynamic(
-        "WeReadMenuSummaryHover", light: DesignTokens.rgb(0xF8EDE2), dark: DesignTokens.rgb(0x403126)
-    )
+    private static let background = DesignTokens.fieldFill
+    private static let hoverBackground = DesignTokens.accentWash
     var onClick: (() -> Void)?
     private(set) var stats: ReadingStatsSnapshot?
     private var isHovering = false
@@ -51,7 +47,7 @@ final class StatsMenuSummaryView: NSView {
             arc.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * progress, clockwise: true)
             arc.lineWidth = 5
             arc.lineCapStyle = .round
-            DesignTokens.warm.setStroke()
+            (progress >= 1 ? DesignTokens.warm : DesignTokens.accent).setStroke()
             arc.stroke()
         }
         let minutesText = "\(stats?.todayMinutes ?? 0)" as NSString
@@ -64,8 +60,7 @@ final class StatsMenuSummaryView: NSView {
         let textX = ringRect.maxX + 13
         let title = "今日 \(stats?.todayMinutes ?? 0) / \(stats?.goalMinutes ?? 30) 分钟" as NSString
         let streak = "连续 \(stats?.streakDays ?? 0) 天" as NSString
-        let warmText = effectiveAppearance.isDarkMode ? DesignTokens.warm : DesignTokens.rgb(0xA74E18)
-        let streakAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: warmText]
+        let streakAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: DesignTokens.secondaryText]
         let streakSize = streak.size(withAttributes: streakAttrs)
         let streakX = bounds.maxX - 17 - streakSize.width
         streak.draw(at: NSPoint(x: streakX, y: bounds.midY + 7), withAttributes: streakAttrs)
@@ -82,12 +77,12 @@ final class StatsMenuSummaryView: NSView {
             let rect = NSRect(x: textX + CGFloat(index) * (dot + 6), y: bounds.midY - 16, width: dot, height: dot)
             let path = NSBezierPath(ovalIn: rect)
             if day.minutes >= 1 {
-                DesignTokens.warm.setFill()
+                DesignTokens.accent.setFill()
                 path.fill()
             } else if day.isToday {
                 let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
                 ring.lineWidth = 2
-                DesignTokens.warm.setStroke()
+                DesignTokens.accent.setStroke()
                 ring.stroke()
             } else {
                 DesignTokens.track.setFill()

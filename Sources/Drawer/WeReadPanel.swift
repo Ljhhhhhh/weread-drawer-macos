@@ -7,7 +7,7 @@ class WeReadPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel: onUserActivity?()
+        case .leftMouseDown, .rightMouseDown, .keyDown: onUserActivity?()
         default: break
         }
         super.sendEvent(event)

@@ -25,6 +25,8 @@ USER_DEFAULTS_GUARD_SWIFT = r'''
 final class __TestDefaultsGuard {
     private let keys: [String] = [
         "WeReadReadingFontFamily",
+        "WeReadReadingLayout",
+        "WeReadRecentBooks",
         "WeReadDrawerWidth",
         "WeReadMaxHeightRatio",
         "WeReadVerticalAlignment",

@@ -31,12 +31,13 @@ func makeMouseEvent(type: NSEvent.EventType = .mouseMoved, window: NSWindow) -> 
 
 func makeScrollEvent(
     deltaY: Int32,
+    deltaX: Int32 = 0,
     continuous: Bool,
     phase: Int64 = 0,
     momentumPhase: Int64 = 0
 ) -> NSEvent {
     let units: CGScrollEventUnit = continuous ? .pixel : .line
-    let cg = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0)!
+    let cg = CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2, wheel1: deltaY, wheel2: deltaX, wheel3: 0)!
     cg.setIntegerValueField(CGEventField(rawValue: 88)!, value: continuous ? 1 : 0) // kCGScrollWheelEventIsContinuous
     cg.setIntegerValueField(CGEventField(rawValue: 99)!, value: phase)             // kCGScrollWheelEventScrollPhase
     cg.setIntegerValueField(CGEventField(rawValue: 123)!, value: momentumPhase)    // kCGScrollWheelEventMomentumPhase
@@ -79,7 +80,7 @@ runner.run("p0_1_menu_autohide_and_sync") {
     // 2. Width preset checkmarks must sync on prepareStatusMenu
     delegate.drawerWidth = 680
     delegate.prepareStatusMenu(menu)
-    if let widthSub = menu.items.first(where: { $0.submenu != nil && $0.title.contains("宽度") })?.submenu {
+    if let widthSub = menu.item(withTitle: "窗口布局")?.submenu?.item(withTitle: "抽屉宽度")?.submenu {
         let item680 = widthSub.items.first { $0.tag == 680 }
         let item520 = widthSub.items.first { $0.tag == 520 }
         try expect(item680?.state == .on, "Expected 680px width preset to be checked (.on) in prepareStatusMenu")
@@ -186,6 +187,22 @@ runner.run("p0_3_scroll_and_flippage") {
     spinRunLoop(seconds: 0.28)
     webView.scrollWheel(with: momentumEvent)
     try expect(pageTurnCount == 1, "Trailing momentum scroll after 0.28s triggered duplicate page turn (got \(pageTurnCount))")
+
+    var swipes = 0
+    webView.onSwipeToHide = { swipes += 1 }
+    let horizontal = makeScrollEvent(deltaY: 1, deltaX: 120, continuous: true, phase: 1)
+    webView.isLeftDrawer = !horizontal.isDirectionInvertedFromDevice
+    webView.scrollWheel(with: horizontal)
+    try expect(swipes == 1 && pageTurnCount == 1, "Outward swipe should dismiss once without turning pages")
+    webView.isCatalogOpen = true
+    webView.scrollWheel(with: horizontal)
+    webView.isCatalogOpen = false
+    delegate.isPinned = true
+    webView.scrollWheel(with: horizontal)
+    delegate.isPinned = false
+    webView.isLeftDrawer.toggle()
+    webView.scrollWheel(with: horizontal)
+    try expect(swipes == 1, "Ignore swipes in the catalog, when pinned, and in the wrong direction")
 
     // 3. Setting WeReadWheelPageTurnEnabled = false must disable wheel page turn
     UserDefaults.standard.set(false, forKey: "WeReadWheelPageTurnEnabled")

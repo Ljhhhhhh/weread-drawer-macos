@@ -117,12 +117,12 @@ runner.run("ui_4_status_menu_summary_and_details") {
     try expect(summary.stats?.goalMinutes == 20, "summary should reflect the daily goal")
     let prefs = menu.items.first { $0.action == #selector(AppDelegate.openPreferences) }
     try expect(prefs?.keyEquivalent == ",", "Preferences item should show ⌘,")
-    let submenus = menu.items.filter { $0.submenu != nil }
-    try expect(submenus.count == 4, "Status menu should present the four layout and theme submenus")
-    try expect(submenus.allSatisfy { $0.representedObject is String && $0.badge == nil }, "Submenu values should be plain text")
-    let heights = submenus.first { $0.title == "抽屉高度" }?.submenu?.items ?? []
+    let submenus = menu.items.filter { $0.submenu != nil && !$0.isHidden }
+    try expect(submenus.map(\.title) == ["阅读外观", "窗口布局"], "Group appearance and layout, hide empty history")
+    try expect(menu.items.first?.title == "继续阅读", "hidden drawer should offer continue reading")
+    let heights = menu.item(withTitle: "窗口布局")?.submenu?.item(withTitle: "抽屉高度")?.submenu?.items ?? []
     try expect(heights.filter { $0.state == .on }.map(\.tag) == [85], "Height submenu should check the current preset")
-    let themes = submenus.first { $0.title == "外观主题" }?.submenu?.items ?? []
+    let themes = submenus.first { $0.title == "阅读外观" }?.submenu?.items ?? []
     try expect(themes.filter { $0.state == .on }.map(\.action) == [#selector(AppDelegate.setThemeDark)], "Theme submenu should check the current mode")
     delegate.isStatusMenuOpen = false
 }
@@ -189,8 +189,9 @@ runner.run("ui_6_page_info_and_catalog_checklist") {
 
     let read = evaluate(webView, "getComputedStyle(document.querySelector('#c1 .readerCatalog_list_item_title'), '::before').backgroundColor") as? String ?? ""
     let unread = evaluate(webView, "getComputedStyle(document.querySelector('#c3 .readerCatalog_list_item_title'), '::before').backgroundColor") as? String ?? ""
-    try expect(read.contains("31, 138, 132"), "chapters before the current one should be checked off in teal (got \(read))")
-    try expect(!unread.contains("31, 138, 132"), "chapters after the current one must stay unchecked (got \(unread))")
+    let selected = evaluate(webView, "getComputedStyle(document.querySelector('#c2 .readerCatalog_list_item_inner')).boxShadow") as? String ?? ""
+    try expect(read == unread && read == "rgba(0, 0, 0, 0)", "No chapter should be marked read based on order")
+    try expect(selected.contains("inset"), "Current chapter should show a distinct marker")
 }
 
 // -------------------------------------------------------------------------
@@ -230,6 +231,156 @@ runner.run("ui_8_font_picker_inline_in_preferences") {
     delegate.preferences.applyReadingFont("")
     try expect(UserDefaults.standard.string(forKey: "WeReadReadingFontFamily") == "", "inline apply should persist the chosen font")
     for w in NSApp.windows where w.title == "偏好设置" { w.close() }
+}
+
+
+runner.run("ui_9_chapter_reflow_and_turns") {
+    let delegate = makeDelegate()
+    let web = delegate.webView!
+    let html = """
+        <!doctype html><body class="wr_page_reader wr_whiteTheme">
+        <div class="readerCatalog_list_item readerCatalog_list_item_selected"><span class="readerCatalog_list_item_title_text">序言</span></div>
+        <div class="readerCatalog_list_item"><span class="readerCatalog_list_item_title_text">第一章</span></div>
+        <div class="wr_horizontalReader">
+            <div id="preRenderContent" style="width:200px;position:relative;overflow:hidden">
+              <h2>第一章</h2><p style="width:600px;height:120px">
+                  <span data-wr-role="text" style="position:absolute;left:0;top:40px;width:60px;height:20px">开始</span>
+                  <span data-wr-role="text" style="position:absolute;left:200px;top:40px;width:125px;height:20px">中间</span>
+                  <span data-wr-role="text" style="position:absolute;left:400px;top:40px;width:188px;height:20px">末页</span>
+              </p>
+            </div>
+            <div class="renderTargetContainer"><div class="wr_canvasContainer"><canvas width="200" height="150"></canvas></div></div>
+            <div class="renderTarget_pager"><div class="renderTarget_pager_content_single">
+              <button class="renderTarget_pager_button">上一页</button>
+              <button class="renderTarget_pager_button renderTarget_pager_button_right">下一页</button>
+            </div></div>
+        </div>
+        <script>
+          window.onresize = () => {};
+          const paint = width => {
+              const ctx = document.querySelector('canvas').getContext('2d');
+              ctx.clearRect(0, 0, 200, 150);
+              ctx.fillRect(0, 42, width, 16);
+          };
+          function enter() {
+              document.querySelector('.readerCatalog_list_item_selected').classList.remove('readerCatalog_list_item_selected');
+              document.querySelectorAll('.readerCatalog_list_item')[1].classList.add('readerCatalog_list_item_selected');
+              paint(60);
+          }
+        </script></body>
+        """
+    web.loadHTMLString(html, baseURL: URL(string: "https://weread.qq.com/web/reader/abc")!)
+    try expect(waitUntil { delegate.hasReadableContent }, "canvas reader did not load")
+    try expect(delegate.topBar?.chapterDetail == "", "preloading a different chapter must not change progress")
+    _ = evaluate(web, "document.querySelector('.renderTarget_pager_button_right').click(); enter()")
+    try expect(waitUntil { delegate.topBar?.chapterDetail.contains("本章 1 / 3") == true }, "next chapter should start at the first page")
+    _ = evaluate(web, "document.querySelector('.renderTarget_pager_button_right').click(); paint(125)")
+    try expect(waitUntil { delegate.topBar?.chapterDetail.contains("本章 2 / 3") == true }, "confirmed turn should update the footer")
+    _ = evaluate(web, "document.querySelector('.renderTarget_pager_button_right').click()")
+    spinRunLoop(seconds: 0.45)
+    try expect(delegate.topBar?.chapterDetail.contains("本章 2 / 3") == true, "a click without a redraw must not advance")
+    _ = evaluate(web, "document.querySelector('.renderTarget_pager_button').click(); paint(60)")
+    try expect(waitUntil { delegate.topBar?.chapterDetail.contains("本章 1 / 3") == true }, "previous page should move back once")
+    let custom = ReadingLayout(["size": 22, "leading": 18, "margin": 40])
+    delegate.setReadingLayout(custom)
+    try expect(waitUntil { !delegate.readingFont.isApplying }, "layout request should complete")
+    let saved = UIAppDelegate(); saved.loadSavedSettings()
+    try expect(saved.readingFont.layout == custom, "layout must persist")
+    let css = "getComputedStyle(document.querySelector('p')).fontSize + '/' + getComputedStyle(document.documentElement).getPropertyValue('--drawer-custom-margin').trim()"
+    try expect(evaluate(web, css) as? String == "22px/40px", "adjust the real measurement DOM")
+    _ = evaluate(web, "const layout = document.querySelector('#preRenderContent'); layout.innerHTML = layout.innerHTML.replace('600px', '800px')")
+    try expect(waitUntil { delegate.topBar?.chapterDetail.contains("1 / 4") == true }, "reflow should identify the visible page in the new layout")
+    _ = evaluate(web, "paint(188); document.querySelector('.renderTarget_pager_button_right').click()")
+    try expect(waitUntil { delegate.topBar?.chapterDetail.contains("3 / 4") == true }, "jump should reflect the actual page rather than a single click")
+    _ = evaluate(web, "layout.innerHTML = layout.innerHTML.replace('width:125px', 'width:188px')")
+    try expect(waitUntil { delegate.topBar?.chapterDetail == "本章共 4 页" }, "indistinguishable pages must not display an invented number")
+    delegate.setReadingLayout(ReadingLayout())
+    try expect(waitUntil { !delegate.readingFont.isApplying }, "reset should finish")
+    try expect(evaluate(web, css) as? String == "16px/", "default should return control to the book")
+}
+
+runner.run("ui_10_reading_time_and_recent_books") {
+    let delegate = makeDelegate()
+    let web = delegate.webView!
+    delegate.openCount = 0; delegate.dailyOpenCounts = [:]; delegate.dailySeconds = [:]; delegate.totalSeconds = 0
+    delegate.recentBooks.clear()
+    delegate.showDrawer()
+    settleAnimation(delegate)
+    let html = "<title>长河 - 微信读书</title><div class='readerChapterContent'><p>正文</p></div>"
+    web.loadHTMLString(html, baseURL: URL(string: "https://weread.qq.com/web/shelf")!)
+    spinRunLoop(seconds: 0.25)
+    try expect(delegate.currentSessionStartTime == nil && delegate.recentBooks.books.isEmpty, "shelf must remain excluded")
+    let url = URL(string: "https://weread.qq.com/web/reader/abck123?offset=500&st=private")!
+    web.loadHTMLString(html, baseURL: url)
+    try expect(waitUntil { delegate.currentSessionStartTime != nil }, "visible reading content should start the timer")
+    delegate.recordSessionTime(now: delegate.currentSessionStartTime!.addingTimeInterval(4.9))
+    try expect(delegate.openCount == 0 && delegate.totalSeconds == 0, "brief opens must not affect duration or opens")
+    let midnight = Calendar.current.startOfDay(for: Date())
+    delegate.noteReadingActivity(now: midnight.addingTimeInterval(-45))
+    delegate.recordSessionTime(now: midnight.addingTimeInterval(44))
+    try expect(delegate.dailySeconds[dayKey(1)] == 45 && delegate.dailySeconds[dayKey(0)] == 44, "split at local midnight")
+    try expect(delegate.makeStatsSnapshot().totalMinutes(in: .week) == 1, "aggregate seconds before rounding")
+    delegate.noteReadingActivity(now: midnight)
+    delegate.recordSessionTime(now: midnight.addingTimeInterval(7200))
+    try expect(delegate.openCount == 1 && delegate.totalSeconds == 89 + AppDelegate.readingIdleTimeout, "one opening, activity capped at idle threshold")
+    delegate.noteReadingActivity()
+    _ = evaluate(web, "document.body.insertAdjacentHTML('beforeend','<div class=readerNotePanel>笔记</div>')")
+    try expect(waitUntil { delegate.currentSessionStartTime == nil }, "notes must pause the timer")
+    _ = evaluate(web, "document.querySelector('.readerNotePanel').remove()")
+    try expect(waitUntil { delegate.currentSessionStartTime != nil }, "closing notes resumes reading")
+    delegate.openPreferences()
+    try expect(delegate.currentSessionStartTime == nil, "preferences must pause reading")
+    delegate.preferencesWindowController?.window?.close()
+    try expect(waitUntil { delegate.currentSessionStartTime != nil }, "closing preferences resumes reading")
+    try expect(delegate.recentBooks.books.first?.url?.absoluteString == "https://weread.qq.com/web/reader/abc", "recent entries must omit all chapter and search data")
+    for index in 1...6 {
+        delegate.recentBooks.record(url: URL(string:"https://weread.qq.com/web/reader/abc\(index)")!, title: "书\(index)")
+    }
+    delegate.recentBooks.record(url: url, title: "长河")
+    delegate.recentBooks.record(url: url, title: "长河")
+    delegate.recentBooks.record(url: URL(string:"https://example.com/web/reader/evil")!, title: "跳转")
+    try expect(RecentBooks().books.map(\.id) == ["abc", "abc6", "abc5", "abc4", "abc3"], "five deduplicated local books in recency order")
+    try expect(delegate.recentMenu().items.first?.state == .on, "highlight current book")
+    delegate.clearRecentBooks()
+    delegate.rememberCurrentBook()
+    try expect(RecentBooks().books.isEmpty, "an observer update must not undo clearing")
+    delegate.hideDrawer()
+    settleAnimation(delegate)
+}
+
+runner.run("ui_11_catalog_scroll_and_handle") {
+    let delegate = makeDelegate()
+    let web = delegate.webView!
+    let html = """
+        <body style="margin:0"><div style="height:3000px"></div>
+        <div class="readerCatalog" style="display:none;position:fixed">
+        <div class="readerCatalog_list_scroll_area" style="overflow-y:auto;max-height:320px"><ul class="readerCatalog_list"></ul></div></div>
+        <script>
+        for(let i=0;i<100;i++) {
+            const item=document.createElement('li');
+            item.className='readerCatalog_list_item'+(i===74?' readerCatalog_list_item_selected':'');
+            item.innerHTML='<div class="readerCatalog_list_item_inner"><span class="readerCatalog_list_item_title_text">第'+i+'章</span></div>';
+            document.querySelector('ul').append(item);
+        }
+        </script></body>
+        """
+    web.loadHTMLString(html, baseURL: URL(string: "https://weread.qq.com/web/reader/abc")!)
+    try expect(waitUntil { !web.isLoading && delegate.catalogButton?.isHidden == false }, "catalog fixture did not load")
+    _ = evaluate(web, "window.scrollTo(0, 300)")
+    delegate.toggleCatalog()
+    let placed = """
+        (() => {
+            const item = document.querySelector('.readerCatalog_list_item_selected'), list = document.querySelector('.readerCatalog_list_scroll_area');
+            const ratio = (item.getBoundingClientRect().top - list.getBoundingClientRect().top) / (list.clientHeight - item.offsetHeight);
+            return list.scrollTop > 0 && Math.abs(ratio - .32) < .02 && window.scrollY === 300;
+        })()
+        """
+    try expect(waitUntil { evaluate(web, placed) as? Bool == true }, "opening must bring chapter 75 into the upper third without scrolling the book")
+    delegate.closeCatalog()
+    try expect(!HandleView.allowsHover(now: 4, suppressedUntil: 5, buttons: 0, travel: 0), "ignore post-hide hover")
+    try expect(!HandleView.allowsHover(now: 6, suppressedUntil: 5, buttons: 1, travel: 0), "ignore dragging")
+    try expect(!HandleView.allowsHover(now: 6, suppressedUntil: 5, buttons: 0, travel: 12), "ignore passing over")
+    try expect(HandleView.allowsHover(now: 6, suppressedUntil: 5, buttons: 0, travel: 1), "allow deliberate hover")
 }
 
 runner.finishAndExit()

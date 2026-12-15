@@ -49,28 +49,31 @@ struct ReadingFontFamily: Identifiable {
 final class ReadingFontPreference: ObservableObject {
     static let key = "WeReadReadingFontFamily"
     @Published var family = ""
+    @Published var layout = ReadingLayout()
     @Published var message: String?
     @Published var isApplying = false
     @Published var families: [ReadingFontFamily] = []
 }
 
 struct ReadingFontPicker: View {
-    static let previewText = "风起时，读一页书。Reading 2026"
+    static let previewText = "清晨，树影慢慢移过书页。风从河面吹来，远处传来几声鸟鸣。"
     @ObservedObject var preference: ReadingFontPreference
     let onApply: (String) -> Void
     let onCancel: (() -> Void)?
     /// 嵌入偏好设置时：单击即应用，不显示取消/应用按钮，高度随容器。
     let embedded: Bool
+    let width: Int
     @State private var search = ""
     @State private var selection: String?
     @State private var chineseOnly = true
     @FocusState private var listFocused: Bool
 
-    init(preference: ReadingFontPreference, onApply: @escaping (String) -> Void, onCancel: (() -> Void)? = nil, embedded: Bool = false) {
+    init(preference: ReadingFontPreference, onApply: @escaping (String) -> Void, onCancel: (() -> Void)? = nil, embedded: Bool = false, width: Int = 520) {
         self.preference = preference
         self.onApply = onApply
         self.onCancel = onCancel
         self.embedded = embedded
+        self.width = width
         _selection = State(initialValue: preference.family)
     }
 
@@ -85,7 +88,7 @@ struct ReadingFontPicker: View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         var rows: [Row] = []
         if query.isEmpty || "微信读书默认".localizedStandardContains(query) {
-            rows.append(Row(id: "", name: "微信读书默认", meta: "恢复原有排版", font: nil))
+            rows.append(Row(id: "", name: "微信读书默认", meta: "使用原书字体", font: nil))
         }
         for family in preference.families where (!chineseOnly || family.supportsChinese) &&
             (query.isEmpty || family.name.localizedStandardContains(query) || family.id.localizedStandardContains(query)) {
@@ -100,51 +103,47 @@ struct ReadingFontPicker: View {
         let rows = self.rows
         let selected = preference.families.first { $0.id == selection }
         let selectedFont = selected.flatMap { ReadingFontFamily.regularFont(for: $0.id) }
-        VStack(alignment: .leading, spacing: 12) {
+        let layout = preference.layout
+        let size = CGFloat(layout.size)
+        let font = selectedFont?.withSize(size) ?? NSFont.systemFont(ofSize: size)
+        let lineHeight = size * CGFloat(layout.leading) / 10
+        VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("预览 · \(selected?.name ?? "微信读书默认")")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.brandAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.brandAccentWash))
+                    Text("预览  ·  \(selected?.name ?? "微信读书默认")")
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
                     Spacer()
-                    Text("Aa 中 123").font(.system(size: 11)).foregroundStyle(Color.brandSecondary)
+                    Text("Reading 2026")
+                        .font(selectedFont.map { Font($0.withSize(12)) } ?? .system(size: 12))
                 }
+                .foregroundStyle(Color.brandSecondary)
                 Text(Self.previewText)
-                    .font(selectedFont.map { Font($0.withSize(22)) } ?? .system(size: 22))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text("一行正文的排版预览：标点、English 与数字 0123456789 混排。")
-                    .font(selectedFont.map { Font($0.withSize(13)) } ?? .system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .font(Font(font))
+                    .lineSpacing(max(0, lineHeight - (font.ascender - font.descender + font.leading)))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+            .padding(.horizontal, CGFloat(layout.margin == 0 ? ReadingLayout.automaticMargin(width) : layout.margin))
+            .frame(height: 132)
             .brandCard()
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("预览文字。\(Self.previewText)")
 
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Color.brandSecondary)
                     TextField("搜索字体", text: $search)
                         .textFieldStyle(.plain)
-                        .onSubmit(applySelection)
+                        .onSubmit {
+                            guard let first = rows.first else { return }
+                            selection = first.id
+                            onApply(first.id)
+                        }
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .brandCard(radius: DesignTokens.controlRadius)
-                Picker("字体范围", selection: $chineseOnly) {
-                    Text("中文").tag(true)
-                    Text("全部").tag(false)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                ChoiceStrip(label: "字体范围", selection: $chineseOnly, options: [(true, "中文"), (false, "全部")])
                 .help("仅中文字体：同时包含「书」「读」「风」的字体")
             }
 
@@ -163,7 +162,19 @@ struct ReadingFontPicker: View {
                         Text(chineseOnly ? "没有匹配的中文字体" : "没有匹配的字体").foregroundStyle(.secondary)
                     }
                 }
-                .frame(height: embedded ? 240 : nil)
+                .frame(maxHeight: .infinity)
+                .onAppear { revealFont(proxy) }
+                .onChange(of: preference.families.count) { revealFont(proxy) }
+                .onChange(of: preference.family) {
+                    if selection != preference.family {
+                        search = ""
+                        revealFont(proxy)
+                    }
+                }
+                .onChange(of: search) {
+                    if search.isEmpty { revealFont(proxy) }
+                    else if let first = rows.first { proxy.scrollTo(first.id, anchor: .top) }
+                }
                 .brandCard()
                 .focusable()
                 .focused($listFocused)
@@ -182,7 +193,7 @@ struct ReadingFontPicker: View {
                     } else if let message = preference.message {
                         Text(message)
                     } else {
-                        Text(embedded ? "单击即应用到正文；选择「微信读书默认」恢复原有排版" : "双击或回车直接应用")
+                        Text(embedded ? "选择后自动应用。页边距适用于单页抽屉，PDF 保留原版式。" : "回车直接应用")
                     }
                 }
                 .font(.system(size: 11))
@@ -209,6 +220,12 @@ struct ReadingFontPicker: View {
         .background(embedded ? Color.clear : Color.brandWindow)
     }
 
+    private func revealFont(_ proxy: ScrollViewProxy) {
+        selection = preference.family
+        if preference.families.first(where: { $0.id == selection })?.supportsChinese == false { chineseOnly = false }
+        DispatchQueue.main.async { proxy.scrollTo(preference.family, anchor: .center) }
+    }
+
     private func rowView(_ row: Row) -> some View {
         let isSelected = selection == row.id
         return HStack(spacing: 10) {
@@ -233,10 +250,7 @@ struct ReadingFontPicker: View {
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: DesignTokens.controlRadius, style: .continuous).fill(isSelected ? Color.brandAccentWash : Color.clear))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            selection = row.id
-            onApply(row.id)
-        }
+
         .onTapGesture {
             selection = row.id
             listFocused = true
@@ -245,7 +259,7 @@ struct ReadingFontPicker: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.name)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { selection = row.id }
+        .accessibilityAction { selection = row.id; if embedded { onApply(row.id) } }
     }
 
     private func move(_ delta: Int, in rows: [Row], proxy: ScrollViewProxy) {

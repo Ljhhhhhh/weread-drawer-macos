@@ -11,40 +11,69 @@ extension AppDelegate {
         recordSessionTime()
     }
 
-    /// 阅读交互心跳：空闲超过 3 分钟后再次活跃，先结算旧会话再开启新会话。
-    func noteReadingActivity() {
-        let now = Date()
-        defer { lastReadingActivityTime = now }
-        guard panel?.isVisible == true else { return }
-        if currentSessionStartTime == nil {
-            currentSessionStartTime = now
-        } else if let last = lastReadingActivityTime, now.timeIntervalSince(last) > Self.readingIdleTimeout {
-            recordSessionTime(now: now)
-            currentSessionStartTime = now
+    /// 首次实际阅读满五秒才计入时长和次数。翻页、搜索和换章不重复计次。
+    static let minimumReadSeconds: TimeInterval = 5
+
+    var canCountReading: Bool {
+        hasReadableContent && panel?.isVisible == true && !isAnimating && !isStatusMenuOpen &&
+            webView?.isCatalogOpen == false && webView?.isScrollOverlayActive == false &&
+            preferencesWindowController?.window?.isVisible != true &&
+            statsWindowController?.window?.isVisible != true
+    }
+
+    func updateReadingEligibility() {
+        if !canCountReading {
+            recordSessionTime()
+        } else if currentSessionStartTime == nil {
+            rememberCurrentBook()
+            noteReadingActivity()
         }
     }
 
-    /// 当前会话截至目前的有效时长（空闲部分不计）。
-    func activeSessionSeconds(now: Date = Date()) -> TimeInterval {
-        guard let start = currentSessionStartTime else { return 0 }
-        var end = now
-        if let last = lastReadingActivityTime {
-            end = min(end, last.addingTimeInterval(Self.readingIdleTimeout))
+    func noteReadingActivity(now: Date = Date()) {
+        guard canCountReading else { return }
+        if let last = lastReadingActivityTime, now.timeIntervalSince(last) > Self.readingIdleTimeout {
+            recordSessionTime(now: now)
         }
-        return max(0, end.timeIntervalSince(start))
+        if currentSessionStartTime == nil { currentSessionStartTime = now }
+        lastReadingActivityTime = now
+    }
+
+    func activeSessionSeconds(now: Date = Date()) -> TimeInterval {
+        guard let start = currentSessionStartTime, let last = lastReadingActivityTime else { return 0 }
+        let elapsed = min(now, last.addingTimeInterval(Self.readingIdleTimeout)).timeIntervalSince(start)
+        return elapsed >= Self.minimumReadSeconds ? elapsed : 0
+    }
+
+    // 切过本地午夜时按天入账，快照和持久化使用同一个切分规则。
+    private func addSession(from start: Date, duration: TimeInterval, to seconds: inout [String: Double]) {
+        let end = start.addingTimeInterval(duration)
+        var cursor = start
+        while cursor < end {
+            let next = min(end, Calendar.current.dateInterval(of: .day, for: cursor)?.end ?? end)
+            seconds[todayKey(for: cursor), default: 0] += next.timeIntervalSince(cursor)
+            cursor = next
+        }
     }
 
     func recordSessionTime(now: Date = Date()) {
-        if currentSessionStartTime != nil {
-            let elapsed = activeSessionSeconds(now: now)
-            let today = todayKey()
-            totalSeconds += elapsed
-            dailySeconds[today, default: 0] += elapsed
-            UserDefaults.standard.set(totalSeconds, forKey: "WeReadTotalReadSeconds")
-            UserDefaults.standard.set(dailySeconds, forKey: "WeReadDailyReadSeconds")
-            currentSessionStartTime = nil
-            updateStatsMenuSummary()
+        guard let start = currentSessionStartTime else { return }
+        let elapsed = activeSessionSeconds(now: now)
+        currentSessionStartTime = nil
+        lastReadingActivityTime = nil
+        guard elapsed > 0 else { return }
+        if !countedThisOpening {
+            countedThisOpening = true
+            openCount += 1
+            dailyOpenCounts[todayKey(for: start), default: 0] += 1
+            UserDefaults.standard.set(dailyOpenCounts, forKey: "WeReadDailyOpenCounts")
+            UserDefaults.standard.set(openCount, forKey: "WeReadTotalOpenCount")
         }
+        totalSeconds += elapsed
+        addSession(from: start, duration: elapsed, to: &dailySeconds)
+        UserDefaults.standard.set(totalSeconds, forKey: "WeReadTotalReadSeconds")
+        UserDefaults.standard.set(dailySeconds, forKey: "WeReadDailyReadSeconds")
+        updateStatsMenuSummary()
     }
 
     // MARK: 每日目标
@@ -99,7 +128,12 @@ extension AppDelegate {
     func makeStatsSnapshot(now: Date = Date()) -> ReadingStatsSnapshot {
         let live = activeSessionSeconds(now: now)
         var seconds = dailySeconds
-        seconds[todayKey(for: now), default: 0] += live
+        var opens = dailyOpenCounts
+        let extraOpen = live > 0 && !countedThisOpening ? 1 : 0
+        if let start = currentSessionStartTime {
+            addSession(from: start, duration: live, to: &seconds)
+            opens[todayKey(for: start), default: 0] += extraOpen
+        }
         let calendar = Calendar.current
         let dayFormatter = DateFormatter()
         dayFormatter.dateFormat = "M/d"
@@ -111,17 +145,18 @@ extension AppDelegate {
                 dateKey: key,
                 label: offset == 0 ? "今天" : dayFormatter.string(from: date),
                 minutes: Int((seconds[key] ?? 0) / 60),
-                opens: dailyOpenCounts[key] ?? 0,
+                opens: opens[key] ?? 0,
                 isToday: offset == 0,
-                weekdayLabel: offset == 0 ? "今" : weekday
+                weekdayLabel: offset == 0 ? "今" : weekday,
+                seconds: seconds[key] ?? 0
             )
         }
         let today = todayKey(for: now)
         return ReadingStatsSnapshot(
             todayMinutes: Int((seconds[today] ?? 0) / 60),
-            todayOpens: dailyOpenCounts[today] ?? 0,
+            todayOpens: opens[today] ?? 0,
             totalMinutes: Int((totalSeconds + live) / 60),
-            totalOpens: openCount,
+            totalOpens: openCount + extraOpen,
             streakDays: calculateReadingStreak(dailySeconds: seconds, referenceDate: now),
             recentDays: recent,
             goalMinutes: dailyGoalMinutes,
@@ -167,6 +202,7 @@ extension AppDelegate {
 
         let controller = NSWindowController(window: window)
         statsWindowController = controller
+        recordSessionTime()
         window.delegate = self
         window.level = .floating
         NSApp.activate(ignoringOtherApps: true)

@@ -63,13 +63,15 @@ class DrawerDragView: NSView {
 
 /// 顶栏图标按钮：28×28，悬停出现浅底色，激活态（已固定、目录已开）使用品牌色。
 final class TopBarButton: NSButton {
+    var menuProvider: (() -> NSMenu?)?
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? super.menu(for: event) }
     var isActive = false { didSet { updateStyle() } }
     private var isHovering = false
     private var hoverArea: NSTrackingArea?
 
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
 
     convenience init(symbol: String, toolTip: String, identifier: String, target: AnyObject?, action: Selector) {
         self.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
@@ -157,6 +159,13 @@ final class DrawerTopBarView: NSView {
     var barColor: NSColor = DesignTokens.paper { didSet { needsDisplay = true } }
     /// 全书阅读进度（0…1），nil 时不显示进度线。
     var progress: Double? { didSet { needsDisplay = true } }
+    private(set) var chapterDetail = ""
+    func setChapterDetail(_ value: String) {
+        guard chapterDetail != value else { return }
+        chapterDetail = value
+        dragView.toolTip = value.isEmpty ? "拖动定位窗口，推向屏幕边缘收起" : value + (value.contains("分钟") ? " · 按每分钟约 400 字估算" : "")
+        toolTip = value.isEmpty ? nil : dragView.toolTip
+    }
     private(set) var isPinned = false
     private var isHovered = false
     private var hoverArea: NSTrackingArea?
@@ -181,7 +190,7 @@ final class DrawerTopBarView: NSView {
         pinButton.autoresizingMask = [.minXMargin]
         dragView.frame = NSRect(x: 74, y: 2, width: max(0, frameRect.width - 148), height: h - 2)
         dragView.autoresizingMask = [.width]
-        dragView.toolTip = "拖动到屏幕任意一角；也可在菜单中选择抽屉位置"
+        dragView.toolTip = "拖动定位窗口，推向屏幕边缘收起"
         addSubview(dragView)
         for button in [shelfButton, catalogButton, pinButton, themeButton] { addSubview(button) }
         catalogButton.setAccessibilityLabel("打开或关闭当前书籍目录")
@@ -197,15 +206,15 @@ final class DrawerTopBarView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         barColor.setFill()
         bounds.fill()
-        // 底边：全书进度细条（圆头 3pt，左右留 16pt）；无进度时退化为发丝分隔线。
+        // 底边：全书进度细条（圆头 2pt，左右留 16pt）；无进度时退化为发丝分隔线。
         if let progress {
-            let track = NSRect(x: 16, y: 0, width: bounds.width - 32, height: 3)
+            let track = NSRect(x: 16, y: 0, width: bounds.width - 32, height: 2)
             DesignTokens.track.setFill()
-            NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
+            NSBezierPath(roundedRect: track, xRadius: 1, yRadius: 1).fill()
             var filled = track
             filled.size.width = track.width * CGFloat(min(max(progress, 0), 1))
             DesignTokens.accent.setFill()
-            NSBezierPath(roundedRect: filled, xRadius: 1.5, yRadius: 1.5).fill()
+            NSBezierPath(roundedRect: filled, xRadius: 1, yRadius: 1).fill()
         } else {
             DesignTokens.hairline.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
@@ -259,11 +268,11 @@ final class DrawerTopBarView: NSView {
         themeButton.setSymbol(dark ? "moon" : "sun.max", description: dark ? "当前为暗色主题" : "当前为亮色主题")
     }
 
-    /// 平时 55%，鼠标进入顶栏 0.15s 提亮到 100%；激活态按钮保持 95%。
+    /// 平时 62%，鼠标进入顶栏 0.15s 提亮到 100%；激活态按钮保持高亮。
     func refreshAlpha(animated: Bool) {
         let apply = {
             for button in [self.shelfButton, self.catalogButton, self.pinButton, self.themeButton] {
-                let alpha: CGFloat = self.isHovered ? 1.0 : (button.isActive ? 0.95 : 0.55)
+                let alpha: CGFloat = self.isHovered ? 1.0 : (button.isActive ? 1.0 : 0.62)
                 (animated ? button.animator() : button).alphaValue = alpha
             }
         }

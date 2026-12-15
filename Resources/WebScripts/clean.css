@@ -1,7 +1,7 @@
 .readerTopBar, .navBar, .app_download, .readerControls_fontSize, .wr_header { display: none !important; }
-body, html { overflow-x: hidden !important; padding-top: 10px !important; }
+body, html { overflow-x: hidden !important; }
 /* 阅读页紧贴抽屉顶栏，避免出现与正文颜色不同的色带。 */
-body.wr_page_reader { padding-top: 0 !important; }
+html:has(body.wr_page_reader), body.wr_page_reader { padding-top: 0 !important; }
 ::-webkit-scrollbar { width: 4px !important; }
 ::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.25) !important; border-radius: 2px !important; }
 html[data-drawer-side="left"] .readerCatalog { left: 12px !important; right: auto !important; }
@@ -9,20 +9,21 @@ html[data-drawer-catalog-open="true"] .reader_toolbar_container,
 html[data-drawer-catalog-open="true"] .wr_selection { display: none !important; }
 
 /* ============================================================
-   目录（方案 C · 轻盈）：浮起卡片 + 封面书名页眉 + 清单式章节。
+   目录：书名、搜索和当前章节。
    只覆盖微信读书目录的样式，结构与功能仍由微信读书提供。
    ============================================================ */
 .readerCatalog {
-    --wrc-bg: #26272B;
+    --wrc-bg: #232725;
     --wrc-text: #F2F2F4;
-    --wrc-sub: #8E8E93;
+    --wrc-sub: #A2ABA6;
     --wrc-field: rgba(255, 255, 255, 0.07);
     --wrc-hover: rgba(255, 255, 255, 0.05);
     --wrc-ring: rgba(255, 255, 255, 0.22);
-    --wrc-accent: #3FB8B0;
-    --wrc-wash: rgba(63, 184, 176, 0.16);
+    --wrc-accent: #83C7B5;
+    --wrc-wash: rgba(131, 199, 181, 0.14);
     --wrc-line: rgba(255, 255, 255, 0.08);
-    --wrc-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --wrc-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    position: fixed !important;
     left: auto !important;
     right: 12px !important;
     top: 12px !important;
@@ -34,7 +35,7 @@ html[data-drawer-catalog-open="true"] .wr_selection { display: none !important; 
     box-sizing: border-box !important;
     /* 不覆盖 display：微信读书用 display 控制目录显隐。 */
     flex-direction: column !important;
-    padding: 6px 0 6px !important;
+    padding: 4px 0 6px !important;
     border: 0 !important;
     border-radius: 16px !important;
     background: var(--wrc-bg) !important;
@@ -46,15 +47,15 @@ html[data-drawer-catalog-open="true"] .wr_selection { display: none !important; 
 }
 body.wr_whiteTheme .readerCatalog {
     --wrc-bg: #FFFFFF;
-    --wrc-text: #1C1C1E;
-    --wrc-sub: #8A8A8E;
-    --wrc-field: #F2F3F5;
-    --wrc-hover: #F5F6F8;
+    --wrc-text: #232925;
+    --wrc-sub: #67736F;
+    --wrc-field: #F2F4F2;
+    --wrc-hover: #F4F6F4;
     --wrc-ring: rgba(0, 0, 0, 0.16);
-    --wrc-accent: #1F8A84;
-    --wrc-wash: #E9F5F4;
+    --wrc-accent: #216B61;
+    --wrc-wash: #EAF3EF;
     --wrc-line: rgba(0, 0, 0, 0.06);
-    --wrc-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 18px 48px rgba(20, 30, 50, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+    --wrc-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 8px 28px rgba(20, 30, 50, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
 }
 
 /* 页眉：封面 + 书名 + 作者 */
@@ -64,14 +65,14 @@ body.wr_whiteTheme .readerCatalog {
     align-items: center !important;
     gap: 12px !important;
     margin: 0 !important;
-    padding: 12px 18px 12px !important;
+    padding: 9px 16px 10px !important;
     border: 0 !important;
 }
 .readerCatalog_bookInfo_cover {
     display: block !important;
     flex-shrink: 0 !important;
-    width: 40px !important;
-    height: 56px !important;
+    width: 30px !important;
+    height: 42px !important;
     margin: 0 !important;
     border-radius: 4px !important;
     overflow: hidden !important;
@@ -122,7 +123,7 @@ body.wr_whiteTheme .readerCatalog {
 .readerCatalog_list_item_inner::before, .readerCatalog_list_item_inner::after { display: none !important; }
 .readerCatalog_list_item_inner {
     margin: 1px 0 !important;
-    padding: 9px 10px !important;
+    padding: 9px 12px !important;
     border-radius: 10px !important;
     background: transparent !important;
     transition: background-color 0.15s ease !important;
@@ -143,27 +144,10 @@ body.wr_whiteTheme .readerCatalog {
 .readerCatalog_list_item_level_2 .readerCatalog_list_item_title_text,
 .readerCatalog_list_item_level_3 .readerCatalog_list_item_title_text { font-size: 13.5px !important; }
 
-/* 状态圆点：未读空心 / 已读打勾 / 当前环 + 中心点 */
-.readerCatalog_list_item_title::before {
-    content: '';
-    flex-shrink: 0;
-    width: 14px;
-    height: 14px;
-    margin-right: 10px;
-    border-radius: 50%;
-    box-sizing: border-box;
-    box-shadow: inset 0 0 0 1.5px var(--wrc-ring);
-}
-.readerCatalog_list_item:has(~ .readerCatalog_list_item_selected) .readerCatalog_list_item_title::before {
-    box-shadow: none;
-    background: #1F8A84 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.2 8.4l2.4 2.4 5.2-5.4' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat;
-    background-color: var(--wrc-accent);
-}
-.readerCatalog_list_item:has(~ .readerCatalog_list_item_selected) .readerCatalog_list_item_title_text { color: var(--wrc-sub) !important; }
-.readerCatalog_list_item_selected .readerCatalog_list_item_inner { background: var(--wrc-wash) !important; }
-.readerCatalog_list_item_selected .readerCatalog_list_item_title::before {
-    box-shadow: inset 0 0 0 2px var(--wrc-accent);
-    background: radial-gradient(circle, var(--wrc-accent) 0 2.5px, transparent 3px);
+/* 目录顺序不代表阅读历史。只标记当前章节。 */
+.readerCatalog_list_item_selected .readerCatalog_list_item_inner {
+    background: var(--wrc-wash) !important;
+    box-shadow: inset 2px 0 var(--wrc-accent) !important;
 }
 .readerCatalog_list_item_selected .readerCatalog_list_item_title_text { color: var(--wrc-accent) !important; font-weight: 600 !important; }
 
@@ -175,7 +159,7 @@ body.wr_whiteTheme .readerCatalog {
     position: relative !important;
     width: auto !important;
     box-sizing: border-box !important;
-    margin: 6px 0 0 24px !important;
+    margin: 4px 0 0 0 !important;
     padding: 0 !important;
     font-size: 11px !important;
     color: var(--wrc-accent) !important;
@@ -188,9 +172,96 @@ body.wr_whiteTheme .readerCatalog {
 
 /* 未解锁章节 */
 .readerCatalog_list_item_disabled .readerCatalog_list_item_title_text { color: var(--wrc-sub) !important; opacity: 0.7 !important; }
-.readerCatalog_list_item_disabled .readerCatalog_list_item_title::before { opacity: 0.5; }
+.readerCatalog_list_item_disabled { cursor: default !important; }
 .readerCatalog_list_item_lock { opacity: 0.45 !important; transform: scale(0.85) !important; }
 
 /* 滚动条 */
 .readerCatalog .ps__rail-y { width: 6px !important; background: transparent !important; }
 .readerCatalog .ps__thumb-y { width: 3px !important; right: 2px !important; background: var(--wrc-ring) !important; border-radius: 2px !important; }
+
+/* 单页阅读。让网页按实际栏宽重新分页，保留原有画布和划线区域。 */
+html:has(.wr_horizontalReader) { --drawer-inset: 32px; }
+@media (max-width: 450px) { html:has(.wr_horizontalReader) { --drawer-inset: 24px; } }
+@media (min-width: 561px) { html:has(.wr_horizontalReader) { --drawer-inset: 44px; } }
+@media (min-width: 721px) { html:has(.wr_horizontalReader) { --drawer-inset: 60px; } }
+
+.wr_horizontalReader {
+    --drawer-margin: var(--drawer-custom-margin, var(--drawer-inset));
+    --drawer-ink: #A2ABA6;
+    --drawer-accent: #83C7B5;
+}
+.wr_whiteTheme .wr_horizontalReader { --drawer-ink: #67736F; --drawer-accent: #216B61; }
+.wr_horizontalReader .readerChapterContent_container { background: transparent !important; }
+@media (max-width: 900px) {
+    .wr_horizontalReader .readerChapterContent {
+        width: calc(100% + 138px - 2 * var(--drawer-margin)) !important;
+        max-width: none !important;
+        flex-shrink: 0 !important;
+    }
+}
+.wr_horizontalReader #preRenderContent { padding-top: 34px !important; padding-bottom: 62px !important; }
+html[data-drawer-chapter] .wr_horizontalReader .renderTargetPageInfo_header_chapterTitle { visibility: hidden !important; }
+.wr_horizontalReader .renderTargetPageInfo_header { top: 0 !important; }
+html:has(.wr_horizontalReader)::-webkit-scrollbar,
+body:has(.wr_horizontalReader)::-webkit-scrollbar,
+.wr_horizontalReader::-webkit-scrollbar { display: none !important; }
+
+.wr_horizontalReader .renderTarget_pager {
+    bottom: 12px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: min(100vw - 24px, 468px) !important;
+    height: 36px !important;
+    margin: 0 !important;
+    color: var(--drawer-ink) !important;
+    transition: color .16s ease;
+}
+.wr_horizontalReader .renderTarget_pager_button {
+    box-sizing: border-box !important;
+    width: 42px !important;
+    height: 36px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    border-radius: 10px !important;
+    color: var(--drawer-ink) !important;
+    justify-content: center !important;
+    transition: background-color .15s, color .15s;
+}
+.wr_horizontalReader .renderTarget_pager_button > span { position: absolute; opacity: 0; width: 1px; height: 1px; overflow: hidden; pointer-events: none; }
+.wr_horizontalReader .renderTarget_pager_button::before {
+    content: "";
+    display: block;
+    margin: auto;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(135deg);
+}
+.wr_horizontalReader .renderTarget_pager_button_right::before { transform: rotate(-45deg); }
+.wr_horizontalReader .renderTarget_pager_button:is(:hover,:focus-visible) {
+    background: color-mix(in srgb, var(--drawer-accent) 10%, transparent) !important;
+    color: var(--drawer-accent) !important;
+}
+.wr_horizontalReader .renderTarget_pager[data-drawer-status]::after {
+    content: attr(data-drawer-status);
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%,-50%);
+    font: 11px/18px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .02em;
+    white-space: nowrap;
+    color: var(--drawer-ink);
+    pointer-events: none;
+}
+.wr_horizontalReader .renderTarget_pager[data-drawer-status]:hover::after { color: var(--drawer-accent); }
+.renderTargetContainer[data-drawer-edge] :is(.content_decoration_wrapper, .content_decoration_wrapper_inner),
+.renderTargetContainer[data-drawer-edge] { cursor: pointer !important; }
+:where(.wr_horizontalReader, .readerCatalog, .reader_pdfViewer, .readerControls) :is(a[href],button,[role=button],.readerCatalog_list_item,.readerControls_item,.renderTarget_pager_indicator):not(:disabled,[aria-disabled=true],.readerCatalog_list_item_disabled) { cursor: pointer !important; }
+:where(.wr_horizontalReader, .readerCatalog, .reader_pdfViewer, .readerControls) :is(:disabled,[aria-disabled=true]) { cursor: default !important; }
+@media (prefers-reduced-motion: reduce) {
+    .wr_horizontalReader .renderTarget_pager_button, .readerCatalog_list_item_inner { transition: none !important; }
+}

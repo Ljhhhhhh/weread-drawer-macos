@@ -43,6 +43,13 @@ try {
     catalog.style.setProperty('display', 'flex', 'important');
     window.getSelection()?.removeAllRanges();
     root.dataset.drawerCatalogOpen = 'true';
+    // 只滚动目录内部。正文和外层页面保持在原来的位置。
+    const list = catalog.querySelector('.readerCatalog_list_scroll_area');
+    const selected = catalog.querySelector('.readerCatalog_list_item_selected');
+    if (list && selected) {
+        const top = selected.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        list.scrollTop += top - Math.max(0, list.clientHeight - selected.offsetHeight) * 0.32;
+    }
     return true;
 } catch (e) {
     return null;

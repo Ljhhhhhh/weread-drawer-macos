@@ -34,7 +34,7 @@ final class StatusMenuPopover: NSPopover, NSPopoverDelegate {
 
 private final class StatusMenuContentView: NSView {
     private static let background = DesignTokens.dynamic(
-        "WeReadMenuBackground", light: DesignTokens.rgb(0xFCFBFA), dark: DesignTokens.rgb(0x232325)
+        "WeReadMenuBackground", light: DesignTokens.rgb(0xFCFCFB), dark: DesignTokens.rgb(0x232725)
     )
     weak var popover: NSPopover?
     private var rows: [StatusMenuRow] = []
@@ -170,6 +170,12 @@ private final class StatusMenuContentView: NSView {
             activate(row)
             return true
         }
+        for row in rows where row.isEnabled {
+            if row.item.submenu?.performKeyEquivalent(with: event) == true {
+                popover?.close()
+                return true
+            }
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -180,7 +186,7 @@ private final class StatusMenuRow: NSButton {
     private var hoverArea: NSTrackingArea?
     private let detail: String
     private static let highlight = DesignTokens.dynamic(
-        "WeReadMenuHighlight", light: DesignTokens.rgb(0xFBEBDC), dark: DesignTokens.rgb(0x473326)
+        "WeReadMenuHighlight", light: DesignTokens.rgb(0xE7F1ED), dark: DesignTokens.rgb(0x304540)
     )
 
     init(item: NSMenuItem, frame: NSRect) {
@@ -227,7 +233,7 @@ private final class StatusMenuRow: NSButton {
         let y = (bounds.height - (title as NSString).size(withAttributes: titleAttributes).height) / 2
         (title as NSString).draw(at: NSPoint(x: 12, y: y), withAttributes: titleAttributes)
         if item.state == .on {
-            ("✓" as NSString).draw(at: NSPoint(x: 0, y: y), withAttributes: titleAttributes)
+            ("✓" as NSString).draw(at: NSPoint(x: right - 12, y: y), withAttributes: [.font: font, .foregroundColor: DesignTokens.accent])
         }
         if hasSubmenu {
             let chevron = NSBezierPath()

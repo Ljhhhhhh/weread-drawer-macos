@@ -26,7 +26,7 @@ extension AppDelegate {
             config.userContentController.add(self, name: name)
         }
 
-        let toolbarHeight: CGFloat = 36
+        let toolbarHeight = DrawerTopBarView.height
         var readingBounds = panel.contentView!.bounds
         readingBounds.size.height -= toolbarHeight
         let webView = WeReadWebView(frame: readingBounds, configuration: config)
@@ -45,8 +45,14 @@ extension AppDelegate {
             }
         }
         webView.isWheelPageTurnEnabled = wheelPageTurnEnabled
+        webView.isLeftDrawer = isLeft
+        webView.canSwipeToHide = { [weak self] in self?.isPinned == false && self?.isStatusMenuOpen == false }
+        webView.onSwipeToHide = { [weak self] in
+            guard let self, !self.isPinned else { return }
+            self.hideDrawer()
+        }
         webView.onUserActivity = { [weak self] in self?.noteReadingActivity() }
-        webView.onCatalogOpenChange = { [weak self] open in self?.topBar?.setCatalogOpen(open) }
+        webView.onCatalogOpenChange = { [weak self] open in self?.topBar?.setCatalogOpen(open); self?.updateReadingEligibility() }
         webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
         
         // 核心：监听鼠标滚轮与触控板手势触发翻页。
@@ -91,13 +97,14 @@ extension AppDelegate {
         suspendedPosition = []
     }
 
-    func syncReaderProgressOnHide() {
-        guard let webView, let url = webView.url, Self.readerResumeRequest(for: url) != nil else { return }
+    func syncReaderProgressOnHide(completion: (() -> Void)? = nil) {
+        guard let webView, let url = webView.url, Self.readerResumeRequest(for: url) != nil else { completion?(); return }
         let request = UUID()
         webView.readerProgressSync = .syncing(request)
         webView.callAsyncJavaScript(WebScriptLoader.source("sync-reader-progress.js"),
                                     arguments: ["readerURL": url.absoluteString], in: nil, in: .page) { [weak webView] result in
             guard let webView, webView.readerProgressSync == .syncing(request) else { return }
+            defer { completion?() }
             if case .success(let value) = result, value as? Bool == true, webView.url == url {
                 webView.readerProgressSync = .confirmed
             } else {
@@ -181,6 +188,7 @@ extension AppDelegate {
 
     private func discardWebView(_ webView: WeReadWebView) {
         cancelLoadingRecoveryCheck()
+        pendingBookSwitch = nil
         suspendedURL = webView.url
         suspendedSnapshot = hideSnapshot
         hideSnapshot = nil
@@ -279,6 +287,10 @@ extension AppDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === self.webView else { return }
         cancelLoadingRecoveryCheck()
+        pendingBookSwitch = nil
+        hasReadableContent = false
+        recordSessionTime()
+        topBar?.setChapterDetail("")
         self.webView?.hasReadingFontOverride = false
         self.webView?.readerProgressSync = .idle
         self.webView?.isCatalogOpen = false
@@ -332,7 +344,14 @@ extension AppDelegate {
 
     func updateCatalogButtonVisibility() {
         let isReader = webView?.url?.host == "weread.qq.com" && webView?.url?.path.hasPrefix("/web/reader/") == true
-        if !isReader { webView?.isCatalogOpen = false }
+        if !isReader {
+            hasReadableContent = false
+            recordSessionTime()
+            webView?.isCatalogOpen = false
+            topBar?.setChapterDetail("")
+            topBar?.setTitles(book: "", chapter: "")
+            topBar?.progress = nil
+        }
         catalogButton?.isHidden = !isReader
         catalogButton?.isEnabled = isReader
     }
@@ -343,10 +362,21 @@ extension AppDelegate {
             webView?.isCatalogOpen = false
         case "readerState":
             guard message.webView === webView, message.frameInfo.isMainFrame,
-                  let body = message.body as? [String: Any] else { return }
+                  let body = message.body as? [String: Any],
+                  let url = webView?.url, url.host == "weread.qq.com",
+                  body["path"] as? String == url.path else { return }
             webView?.isPaginatedReader = body["paginated"] as? Bool ?? true
             webView?.isScrollOverlayActive = body["overlay"] as? Bool ?? false
+            let reading = url.path.hasPrefix("/web/reader/") && body["reading"] as? Bool == true
+            let detail = body["detail"] as? String ?? ""
+            let moved = !detail.isEmpty && detail != topBar?.chapterDetail
+            topBar?.setChapterDetail(detail)
             applyPageInfo(body["pageInfo"])
+            if reading != hasReadableContent {
+                hasReadableContent = reading
+                updateReadingEligibility()
+            } else if moved { noteReadingActivity() }
+            if reading { rememberCurrentBook() }
         default:
             break
         }
@@ -354,7 +384,7 @@ extension AppDelegate {
 
     /// 让阅读器状态观察器与主动刷新共用同一套页码和标题读取逻辑。
     static var readerStateScript: String {
-        "\(WebScriptLoader.source("reader-state.js"))(() => \(pageInfoScript));"
+        "\(WebScriptLoader.source("reader-state.js"))(() => \(pageInfoScript), \(WebScriptLoader.source("chapter-position.js")));"
     }
 
     @objc func toggleCatalog() {
@@ -386,6 +416,7 @@ extension AppDelegate {
 
     /// 让目录弹出方向跟随抽屉所在侧。
     func syncDrawerSide() {
+        webView?.isLeftDrawer = isLeft
         webView?.callAsyncJavaScript(
             "try { document.documentElement.dataset.drawerSide = side; } catch (e) {}",
             arguments: ["side": isLeft ? "left" : "right"], in: nil, in: .page
@@ -395,15 +426,11 @@ extension AppDelegate {
     static var catalogScript: String { WebScriptLoader.source("catalog.js") }
 
     @objc func reloadPage() {
-        if webView == nil { showDrawer() } else { webView?.reload() }
+        if webView == nil || deferredLoginLoad { showDrawer() } else { webView?.reload() }
     }
 
     @objc func goShelf() {
-        cancelLoadingRecoveryCheck()
-        resumeWebView()
-        positionToRestore = nil
-        if let url = URL(string: "https://weread.qq.com/web/shelf") { webView?.load(URLRequest(url: url)) }
-        if !panel.isVisible { scheduleWebViewRelease() }
+        if let url = URL(string: "https://weread.qq.com/web/shelf") { navigateFromReader(to: url) }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

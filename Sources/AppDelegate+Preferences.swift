@@ -9,6 +9,7 @@ extension AppDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
+        recordSessionTime()
         preferences.hotKeyMessages = [:]
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),

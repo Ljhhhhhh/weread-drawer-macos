@@ -6,7 +6,9 @@ state.request = request;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const current = () => state.request === request && isReader();
 const isPDF = () => document.querySelector('.reader_pdfViewer, .reader_pdf_page');
-if (!fontName && !state.style) return 'applied';
+const hasLayout = layout.size || layout.margin;
+const key = JSON.stringify([fontName, layout.size, layout.leading, layout.margin]);
+if (!fontName && !hasLayout && !state.style) return 'applied';
 
 const deadline = Date.now() + 8000;
 while (current() && !isPDF() && typeof window.onresize !== 'function' && Date.now() < deadline) {
@@ -20,7 +22,7 @@ const horizontal = document.querySelector('.wr_horizontalReader');
 const renderTarget = document.getElementById('renderTargetContent');
 const widthProbe = renderTarget?.closest('.renderTargetContainer')?.previousElementSibling;
 if (!horizontal && !widthProbe) return 'unsupported';
-if (state.fontName === fontName) return 'applied';
+if (state.key === key) return 'applied';
 
 const alias = 'WeReadDrawerLocal' + request;
 let face;
@@ -36,17 +38,26 @@ state.style?.remove();
 if (state.face) document.fonts.delete(state.face);
 state.style = null;
 state.face = face;
-state.fontName = face ? fontName : '';
-if (face) {
-    document.fonts.add(face);
+state.key = fontName && !face ? null : key;
+if (face) document.fonts.add(face);
+if (face || hasLayout) {
     const style = document.createElement('style');
-    // These are the reader's text selectors, including the DOM it uses to measure canvas text.
-    style.textContent = 'body.wr_page_reader :is([data-wr-role="text"], .chapterTitle) { font-family: ' + alias + ', serif !important; }';
+    // Change the original measurement DOM so text, highlights and selection share a layout.
+    const rules = [];
+    if (face) rules.push(`body.wr_page_reader :is([data-wr-role="text"], .chapterTitle) { font-family: ${alias}, serif !important; }`);
+    if (layout.size) rules.push(`
+        body.wr_page_reader :is(#preRenderContent, .readerChapterContent) :is(p, li),
+        body.wr_page_reader :is(#preRenderContent, .readerChapterContent) :is(p, li) [data-wr-role="text"] {
+            font-size: ${layout.size}px !important;
+            line-height: ${layout.leading / 10} !important;
+        }`);
+    if (layout.margin) rules.push(`html { --drawer-custom-margin: ${layout.margin}px; }`);
+    style.textContent = rules.join('\n');
     document.head.append(style);
     state.style = style;
 }
 
-if (face || hadOverride) {
+if (state.style || hadOverride) {
     if (horizontal) {
         window.dispatchEvent(new Event('resize'));
     } else {

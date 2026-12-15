@@ -16,6 +16,7 @@ class HandlePanel: NSPanel {
         self.isOpaque = false
         self.hasShadow = false
         self.ignoresMouseEvents = false
+        self.acceptsMouseMovedEvents = true
     }
 }
 
@@ -30,6 +31,17 @@ class HandleView: NSView {
     private(set) var isHovered = false
     private var dragStart = NSPoint.zero
     private var hoverTimer: Timer?
+    private var suppressUntil: TimeInterval = 0
+    private var hoverAnchor = NSPoint.zero
+
+    func suppressHoverAfterHide() {
+        resetHover()
+        suppressUntil = ProcessInfo.processInfo.systemUptime + 0.75
+    }
+
+    static func allowsHover(now: TimeInterval, suppressedUntil: TimeInterval, buttons: Int, travel: CGFloat) -> Bool {
+        now >= suppressedUntil && buttons == 0 && travel < 5
+    }
     private let haloLayer = CALayer()
     private let pillLayer = CALayer()
 
@@ -50,7 +62,7 @@ class HandleView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self, userInfo: nil))
     }
 
     override func layout() {
@@ -68,9 +80,29 @@ class HandleView: NSView {
         layoutPill(animated: true)
         hoverTimer?.invalidate()
         hoverTimer = nil
-        guard hoverOpenEnabled else { return }
-        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
-            guard let self = self, self.isHovered, self.hoverOpenEnabled else { return }
+        scheduleHover()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard isHovered, hoverTimer != nil else { return }
+        let p = NSEvent.mouseLocation
+        if hypot(p.x - hoverAnchor.x, p.y - hoverAnchor.y) >= 5 { scheduleHover() }
+    }
+
+    private func scheduleHover() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        guard hoverOpenEnabled, NSEvent.pressedMouseButtons == 0,
+              ProcessInfo.processInfo.systemUptime >= suppressUntil else { return }
+        hoverAnchor = NSEvent.mouseLocation
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.32, repeats: false) { [weak self] _ in
+            guard let self, self.isHovered, self.hoverOpenEnabled,
+                  let window = self.window, window.isVisible else { return }
+            self.hoverTimer = nil
+            let p = NSEvent.mouseLocation
+            guard window.frame.contains(p), Self.allowsHover(now: ProcessInfo.processInfo.systemUptime,
+                suppressedUntil: self.suppressUntil, buttons: NSEvent.pressedMouseButtons,
+                travel: hypot(p.x - self.hoverAnchor.x, p.y - self.hoverAnchor.y)) else { return }
             self.onHoverOpen?()
         }
     }
@@ -85,6 +117,8 @@ class HandleView: NSView {
         hoverTimer?.invalidate()
         hoverTimer = nil
     }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 
     override func mouseDown(with event: NSEvent) {
         hoverTimer?.invalidate()
@@ -112,14 +146,13 @@ class HandleView: NSView {
         let rect = NSRect(x: isLeft ? 2 : bounds.maxX - width - 2, y: (bounds.height - height) / 2, width: width, height: height)
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
-        // 方案 C：0.35s 弹性放大（轻微过冲后回落）。
-        CATransaction.setAnimationDuration(0.35)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.34, 1.4, 0.64, 1))
+        CATransaction.setAnimationDuration(0.16)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         effectiveAppearance.performAsCurrentDrawingAppearance {
             // 平时中性灰；悬停时染品牌墨青，提示可展开。
             pillLayer.backgroundColor = (isHovered ? DesignTokens.accent : NSColor.systemGray.withAlphaComponent(0.55)).cgColor
             pillLayer.shadowColor = DesignTokens.accent.cgColor
-            pillLayer.shadowOpacity = isHovered ? 0.45 : 0
+            pillLayer.shadowOpacity = isHovered ? 0.18 : 0
             pillLayer.shadowRadius = 6
             pillLayer.shadowOffset = CGSize(width: 0, height: -2)
             pillLayer.borderColor = NSColor.white.withAlphaComponent(0.45).cgColor

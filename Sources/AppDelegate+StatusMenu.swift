@@ -13,6 +13,7 @@ extension AppDelegate {
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        appMenu.addItem(withTitle: "刷新页面", action: #selector(reloadPage), keyEquivalent: "r").target = self
         appMenu.addItem(NSMenuItem(title: "退出", action: #selector(quitApp), keyEquivalent: "q"))
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -55,21 +56,22 @@ extension AppDelegate {
         let menu = NSMenu()
         statsSummaryView = StatsMenuSummaryView(frame: .zero)
 
-        menu.addItem(NSMenuItem(title: "显示/隐藏抽屉", action: #selector(toggleDrawer), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "继续阅读", action: #selector(toggleDrawer), keyEquivalent: ""))
         let pinItem = NSMenuItem(title: "固定窗口", action: #selector(togglePin), keyEquivalent: "")
         pinItem.state = isPinned ? .on : .off
         menu.addItem(pinItem)
 
         menu.addItem(NSMenuItem.separator())
+        let layout = NSMenu(title: "窗口布局")
         let widthMenu = NSMenu()
         for preset in Self.widthPresets {
-            let item = NSMenuItem(title: "\(preset.title) (\(preset.width)px)", action: #selector(setWidthPreset(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: "\(preset.title) (\(preset.width) pt)", action: #selector(setWidthPreset(_:)), keyEquivalent: "")
             item.tag = preset.width
             widthMenu.addItem(item)
         }
         let widthItem = NSMenuItem(title: "抽屉宽度", action: nil, keyEquivalent: "")
         widthItem.submenu = widthMenu
-        menu.addItem(widthItem)
+        layout.addItem(widthItem)
 
         let heightMenu = NSMenu()
         for preset in Self.heightPresets {
@@ -79,7 +81,7 @@ extension AppDelegate {
         }
         let heightItem = NSMenuItem(title: "抽屉高度", action: nil, keyEquivalent: "")
         heightItem.submenu = heightMenu
-        menu.addItem(heightItem)
+        layout.addItem(heightItem)
 
         let cornerItem = NSMenuItem(title: "抽屉位置", action: nil, keyEquivalent: "")
         let cornerMenu = NSMenu()
@@ -90,20 +92,23 @@ extension AppDelegate {
             cornerMenu.addItem(item)
         }
         cornerItem.submenu = cornerMenu
-        menu.addItem(cornerItem)
+        layout.addItem(cornerItem)
 
-        let themeItem = NSMenuItem(title: "外观主题", action: nil, keyEquivalent: "")
+        let themeItem = NSMenuItem(title: "阅读外观", action: nil, keyEquivalent: "")
         let themeMenu = NSMenu()
         themeMenu.addItem(NSMenuItem(title: "跟随系统", action: #selector(setThemeAuto), keyEquivalent: ""))
         themeMenu.addItem(NSMenuItem(title: "亮色模式", action: #selector(setThemeLight), keyEquivalent: ""))
         themeMenu.addItem(NSMenuItem(title: "暗色模式", action: #selector(setThemeDark), keyEquivalent: ""))
+        themeMenu.addItem(.separator())
+        themeMenu.addItem(withTitle: "字体与排版…", action: #selector(openReadingFontPicker), keyEquivalent: "")
+        themeMenu.addItem(withTitle: "刷新页面", action: #selector(reloadPage), keyEquivalent: "r")
         themeItem.submenu = themeMenu
         menu.addItem(themeItem)
+        menu.addItem(withTitle: "窗口布局", action: nil, keyEquivalent: "").submenu = layout
 
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "回到书架", action: #selector(goShelf), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "刷新页面", action: #selector(reloadPage), keyEquivalent: "r"))
-        menu.addItem(NSMenuItem.separator())
+        menu.addItem(withTitle: "最近阅读", action: nil, keyEquivalent: "").submenu = recentMenu()
         menu.addItem(NSMenuItem(title: "阅读统计…", action: #selector(openStatsDashboard), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ","))
         let updateItem = NSMenuItem(title: "检查更新…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
@@ -111,7 +116,7 @@ extension AppDelegate {
         menu.addItem(updateItem)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "退出", action: #selector(quitApp), keyEquivalent: "q"))
-        for item in menu.items + menu.items.flatMap({ $0.submenu?.items ?? [] }) {
+        for item in menu.items + (menu.items + layout.items).flatMap({ $0.submenu?.items ?? [] }) {
             if item.action != nil && item.target == nil { item.target = self }
         }
         statusMenu = menu
@@ -144,18 +149,14 @@ extension AppDelegate {
         let drawer = hotKeyCombo(for: .toggleDrawer).displayString
         let theme = hotKeyCombo(for: .toggleTheme).displayString
         menu.items.first { $0.action == #selector(toggleDrawer) }?.representedObject = drawer
-        let width = Int(drawerWidth.rounded())
-        let widthName = Self.widthPresets.first { $0.width == width }.map { "\($0.title) \(width)" } ?? "自定义 \(width)"
-        menu.items.first { $0.title == "抽屉宽度" }?.representedObject = widthName
-        menu.items.first { $0.title == "抽屉高度" }?.representedObject = "\(Int((maxHeightRatio * 100).rounded()))%"
-        menu.items.first { $0.title == "抽屉位置" }?.representedObject = Self.cornerTitles[cornerIndex]
+        menu.items.first { $0.action == #selector(toggleDrawer) }?.title = panel?.isVisible == true ? "收起抽屉" : "继续阅读"
         let themeName: String
         switch themeMode {
         case .auto: themeName = "跟随系统"
         case .light: themeName = "亮色"
         case .dark: themeName = "暗色"
         }
-        menu.items.first { $0.title == "外观主题" }?.representedObject = "\(themeName) · \(theme)"
+        menu.items.first { $0.title == "阅读外观" }?.representedObject = "\(themeName) · \(theme)"
         topBar?.themeButton.toolTip = "切换亮/暗色主题 (\(theme))"
     }
 
@@ -240,16 +241,23 @@ extension AppDelegate {
             default: break
             }
         }
-        if let sub = menu.items.first(where: { $0.submenu != nil && $0.title.contains("宽度") })?.submenu {
+        if let recent = menu.item(withTitle: "最近阅读") {
+            recent.isHidden = recentBooks.books.isEmpty
+            recent.submenu = recentMenu()
+        }
+        let layoutItem = menu.item(withTitle: "窗口布局")
+        layoutItem?.representedObject = "\(Int(drawerWidth.rounded())) pt · \(Int((maxHeightRatio * 100).rounded()))%"
+        let layout = layoutItem?.submenu
+        if let sub = layout?.item(withTitle: "抽屉宽度")?.submenu {
             for item in sub.items where item.action == #selector(setWidthPreset(_:)) {
-                item.state = abs(drawerWidth - CGFloat(item.tag)) < 1.0 ? .on : .off
+                item.state = Int(drawerWidth.rounded()) == item.tag ? .on : .off
             }
         }
-        if let corners = menu.items.first(where: { $0.title == "抽屉位置" })?.submenu {
+        if let corners = layout?.item(withTitle: "抽屉位置")?.submenu {
             let selected = (verticalAlignment == .top ? 0 : 2) + (isLeft ? 0 : 1)
             for item in corners.items { item.state = item.tag == selected ? .on : .off }
         }
-        if let sub = menu.items.first(where: { $0.title == "外观主题" })?.submenu {
+        if let sub = menu.items.first(where: { $0.title == "阅读外观" })?.submenu {
             for item in sub.items {
                 switch item.action {
                 case #selector(setThemeAuto): item.state = themeMode == .auto ? .on : .off
@@ -259,11 +267,10 @@ extension AppDelegate {
                 }
             }
         }
-        if let sub = menu.items.first(where: { $0.title == "抽屉高度" })?.submenu {
+        if let sub = layout?.item(withTitle: "抽屉高度")?.submenu {
             for item in sub.items {
                 if item.action == #selector(setMaxHeightPreset(_:)) {
-                    let tagRatio = CGFloat(item.tag) / 100.0
-                    item.state = abs(maxHeightRatio - tagRatio) < 0.01 ? .on : .off
+                    item.state = Int((maxHeightRatio * 100).rounded()) == item.tag ? .on : .off
                 }
             }
         }

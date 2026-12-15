@@ -67,6 +67,7 @@ struct StatsDayItem: Identifiable {
     let opens: Int
     let isToday: Bool
     var weekdayLabel: String = ""
+    var seconds: Double?
 }
 
 enum StatsRange: Int, CaseIterable, Identifiable {
@@ -99,7 +100,7 @@ struct ReadingStatsSnapshot {
     }
 
     func totalMinutes(in range: StatsRange) -> Int {
-        days(in: range).reduce(0) { $0 + $1.minutes }
+        Int(days(in: range).reduce(0.0) { $0 + ($1.seconds ?? Double($1.minutes * 60)) } / 60)
     }
 
     func achievedDays(in range: StatsRange) -> Int {

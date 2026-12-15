@@ -51,6 +51,12 @@ final class PreferencesModel: ObservableObject {
         set { delegate?.setDrawerWidth(CGFloat(newValue)) }
     }
 
+    var minimumHeightPercent: Int {
+        guard let delegate else { return 10 }
+        let screen = delegate.drawerScreen ?? delegate.currentActiveScreen()
+        return min(100, Int(ceil(AppDelegate.minimumDrawerHeight / screen.visibleFrame.height * 100)))
+    }
+
     var heightPercent: Int {
         get { Int(((delegate?.maxHeightRatio ?? 1) * 100).rounded()) }
         set { delegate?.setMaxHeightRatio(CGFloat(newValue) / 100) }

@@ -36,6 +36,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     var suspendedURL: URL?
     var suspendedPosition: [[Any]] = []
     var positionToRestore: (navigation: WKNavigation, url: URL, offsets: [[Any]])?
+    static let minimumDrawerHeight: CGFloat = 400
     var drawerWidth: CGFloat = 520
     var maxHeightRatio: CGFloat = 1.0
     var verticalAlignment: VerticalAlignment = .bottom
@@ -48,6 +49,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     var preferencesWindowController: NSWindowController?
     var themeMode: ThemeMode = .auto
     var isPinned: Bool = false
+    var deferredLoginLoad = false
 
     var wheelPageTurnEnabled = true {
         didSet { webView?.isWheelPageTurnEnabled = wheelPageTurnEnabled }
@@ -84,7 +86,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     var currentSessionStartTime: Date?
     var statsSummaryView: StatsMenuSummaryView?
     var statsWindowController: NSWindowController?
-    var isStatusMenuOpen = false
+    var isStatusMenuOpen = false {
+        didSet { if oldValue != isStatusMenuOpen { updateReadingEligibility() } }
+    }
+    var hasReadableContent = false
+    var countedThisOpening = false
+    var recentBooks = RecentBooks()
+    var clearedBookID: String?
+    var pendingBookSwitch: UUID?
     /// 程序内部临时切换 key window 时（如主题点击）不触发自动隐藏。
     var suppressAutoHide = false
     let readingFont = ReadingFontPreference()
@@ -137,9 +146,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         setupGlobalHotKey()
         setupAutoHiding()
         setupScreenObserver()
-        loadWeRead()
-        showDrawer()
+        let launch = NSAppleEventManager.shared().currentAppleEvent
+        let login = launch?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        deferredLoginLoad = login
+        if !login {
+            loadWeRead()
+            showDrawer()
+        }
         updaterController.startUpdater()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !panel.isVisible { showDrawer() }
+        return true
     }
 
     func loadSavedSettings() {
@@ -158,6 +177,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         for action in HotKeyAction.allCases {
             hotKeyCombos[action] = HotKeyCombo(dictionary: defaults.dictionary(forKey: action.defaultsKey)) ?? action.defaultCombo
         }
+        readingFont.layout = ReadingLayout(UserDefaults.standard.dictionary(forKey: ReadingLayout.key) as? [String: Int] ?? [:])
         readingFont.family = UserDefaults.standard.string(forKey: ReadingFontPreference.key) ?? ""
         let saved = UserDefaults.standard.double(forKey: "WeReadDrawerWidth")
         if saved >= 380 && saved <= 1400 { drawerWidth = CGFloat(saved) }
@@ -191,7 +211,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         let rect = targetFrame(for: screen)
         panel = WeReadPanel(contentRect: rect)
         panel.delegate = self
-        panel.minSize = NSSize(width: 380, height: 400)
+        panel.minSize = NSSize(width: 380, height: Self.minimumDrawerHeight)
         panel.onEscapePressed = { [weak self] in
             guard let self = self else { return }
             if self.webView?.isCatalogOpen == true {
@@ -219,6 +239,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         resizeHandle.onResizeEnded = { [weak self] in
             guard let self = self else { return }
             UserDefaults.standard.set(Double(self.drawerWidth), forKey: "WeReadDrawerWidth")
+            self.notifyPreferencesChanged()
         }
         panel.contentView?.addSubview(resizeHandle, positioned: .above, relativeTo: nil)
         let edge = DrawerEdgeLineView(frame: NSRect(x: 0, y: 0, width: 0.5, height: rect.height))
@@ -342,7 +363,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         bar.autoresizingMask = [.width, .minYMargin]
         bar.dragView.onDrop = { [weak self] point in
             guard let self = self else { return }
-            self.snapDrawer(at: point, windowFrame: self.panel.frame)
+            self.finishDrawerDrag(at: point)
+        }
+        bar.shelfButton.toolTip = "回到书架，右键切换最近阅读"
+        bar.shelfButton.menuProvider = { [weak self] in
+            guard let self, !self.recentBooks.books.isEmpty else { return nil }
+            return self.recentMenu()
         }
         bar.setPinned(isPinned)
         bar.setDark(isEffectiveDark())
@@ -396,7 +422,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     func targetFrame(for screen: NSScreen, width: CGFloat? = nil) -> NSRect {
         let vis = screen.visibleFrame
         let w = min(width ?? drawerWidth, vis.width)
-        let effectiveHeight = min(vis.height, max(400, vis.height * maxHeightRatio))
+        let effectiveHeight = min(vis.height, max(Self.minimumDrawerHeight, vis.height * maxHeightRatio))
         let y = (verticalAlignment == .top) ? (vis.maxY - effectiveHeight) : vis.minY
         return NSRect(x: isLeft ? vis.minX : vis.maxX - w, y: y, width: w, height: effectiveHeight)
     }
@@ -437,6 +463,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
 
     var cornerIndex: Int { (verticalAlignment == .top ? 0 : 2) + (isLeft ? 0 : 1) }
 
+    func finishDrawerDrag(at point: NSPoint) {
+        moveTimer?.invalidate()
+        guard !isAnimating else { return }
+        if let screen = drawerScreen, !isPinned, screen.frame.contains(point) {
+            let rect = panel.frame, visible = screen.visibleFrame
+            let overflow = isLeft ? visible.minX - rect.minX : rect.maxX - visible.maxX
+            if overflow >= min(96, rect.width * 0.18) {
+                hideDrawer()
+                return
+            }
+        }
+        snapDrawer(at: point, windowFrame: panel.frame)
+    }
+
     func snapDrawer(at point: NSPoint, windowFrame: NSRect? = nil) {
         guard !isAnimating else { return }
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? drawerScreen ?? currentActiveScreen()
@@ -466,6 +506,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     func showDrawer(on requestedScreen: NSScreen? = nil) {
         guard !isAnimating else { return }
         resumeWebView()
+        if webView?.url == nil, webView?.isLoading == false, deferredLoginLoad {
+            deferredLoginLoad = false
+            loadWeRead()
+        }
         let screen = requestedScreen ?? currentActiveScreen()
         guard !panel.isVisible || drawerScreen != screen else {
             noteReadingActivity()
@@ -474,13 +518,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         drawerScreen = screen
         if !panel.isVisible {
             refreshReaderProgress()
-            openCount += 1
-            let today = todayKey()
-            dailyOpenCounts[today, default: 0] += 1
-            currentSessionStartTime = Date()
-            lastReadingActivityTime = currentSessionStartTime
-            UserDefaults.standard.set(dailyOpenCounts, forKey: "WeReadDailyOpenCounts")
-            UserDefaults.standard.set(openCount, forKey: "WeReadTotalOpenCount")
+            countedThisOpening = false
+            clearedBookID = nil
             updateStatsMenuSummary()
         }
         let visible = screen.visibleFrame
@@ -501,6 +540,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }, completionHandler: { [weak self] in
             self?.isAnimating = false
             self?.applyCurrentTheme()
+            self?.updateReadingEligibility()
             self?.startGoalChecks()
             self?.scheduleLoadingRecoveryCheck()
         })
@@ -508,7 +548,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
 
     func hideDrawer() {
         guard !isAnimating && panel.isVisible else { return }
-        syncReaderProgressOnHide()
+        // 用户收起优先于尚在等待同步的换书操作，避免回调再次展开抽屉。
+        if pendingBookSwitch == nil { syncReaderProgressOnHide() }
+        pendingBookSwitch = nil
         saveVerticalAlignment()
         recordSessionTime()
         stopGoalChecks()
@@ -530,6 +572,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }, completionHandler: { [weak self] in
             guard let self = self else { return }
             self.panel.orderOut(nil)
+            self.handles.forEach { ($0.panel.contentView as? HandleView)?.suppressHoverAfterHide() }
             self.isAnimating = false
             self.scheduleWebViewRelease()
             self.showHandle()
@@ -604,7 +647,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
             timer.invalidate()
             guard let self = self else { return }
-            self.snapDrawer(at: NSEvent.mouseLocation, windowFrame: self.panel.frame)
+            self.finishDrawerDrag(at: NSEvent.mouseLocation)
         }
         moveTimer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -619,6 +662,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         UserDefaults.standard.set(Double(maxHeightRatio), forKey: "WeReadMaxHeightRatio")
         UserDefaults.standard.set(Double(drawerWidth), forKey: "WeReadDrawerWidth")
         updatePanelFrame()
+        notifyPreferencesChanged()
     }
 
     func saveVerticalAlignment() {
@@ -641,5 +685,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             closingWindow.contentView = nil
             preferencesWindowController = nil
         }
+        updateReadingEligibility()
     }
 }

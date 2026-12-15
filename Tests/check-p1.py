@@ -177,14 +177,18 @@ runner.run("p1_4_heartbeat_and_retention") {
 
     delegate.showDrawer()
     settleAnimation(delegate)
-    spinRunLoop(seconds: 1.15)
+    try expect(delegate.currentSessionStartTime == nil, "An empty drawer must not count as reading")
+    delegate.webView?.loadHTMLString("<html><body><div class='readerChapterContent'><p>正文</p></div></body></html>",
+                                     baseURL: URL(string: "https://weread.qq.com/web/reader/test")!)
+    try expect(waitUntil { delegate.currentSessionStartTime != nil }, "Readable content should start the clock")
+    delegate.currentSessionStartTime = Date().addingTimeInterval(-8)
 
     // System sleep notification must immediately settle active session seconds
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
     spinRunLoop(seconds: 0.15)
     let savedAfterSleep = UserDefaults.standard.double(forKey: "WeReadTotalReadSeconds")
     try expect(
-        savedAfterSleep >= 0.9,
+        savedAfterSleep >= 8 && savedAfterSleep < 10,
         "System sleep notification did not settle active reading session (WeReadTotalReadSeconds=\(savedAfterSleep))"
     )
 
@@ -370,6 +374,41 @@ runner.run("p1_7_reader_progress_on_reopen") {
     try expect(delegate.positionToRestore == nil, "Local scrolling must not override WeRead progress")
     delegate.hideDrawer()
     settleAnimation(delegate)
+}
+
+runner.run("p1_8_recent_switch_and_drag") {
+    let delegate = ReaderResumeTestDelegate()
+    delegate.setupPanel()
+    delegate.setupWebView()
+    delegate.setupDrawerControls()
+    delegate.setupStatusItem()
+    delegate.recentBooks.clear()
+    delegate.recentBooks.record(url: URL(string:"https://weread.qq.com/web/reader/defk99?offset=100")!, title: "下一本")
+    let source = URL(string:"https://weread.qq.com/web/reader/abc")!
+    delegate.webView?.loadHTMLString("<html><title>原书</title><body><p>原书</p></body></html>", baseURL: source)
+    try expect(waitUntil { delegate.webView?.url == source && delegate.webView?.isLoading == false }, "reader did not load")
+    delegate.interceptResumeRequests = true
+    guard let recent = delegate.topBar?.shelfButton.menuProvider?()?.items.first else { throw __TestFailure(message: "missing recent shortcut") }
+    delegate.openRecentBook(recent)
+    try expect(waitUntil { delegate.resumeRequests.count == 1 && delegate.panel.isVisible }, "choosing a recent book should open the drawer")
+    try expect(delegate.resumeRequests.first?.url?.absoluteString == "https://weread.qq.com/web/reader/def", "use clean book URL for account resume")
+    settleAnimation(delegate)
+    delegate.prepareStatusMenu(delegate.statusMenu!)
+    try expect(delegate.statusMenu?.items.first?.title == "收起抽屉", "visible drawer action")
+    delegate.isStatusMenuOpen = false
+    let screen = delegate.drawerScreen!
+    let point = NSPoint(x: screen.frame.midX, y: screen.frame.midY)
+    func pushOut() {
+        delegate.panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - delegate.panel.frame.width + 120, y: delegate.panel.frame.minY))
+        delegate.finishDrawerDrag(at: point)
+        settleAnimation(delegate)
+    }
+    delegate.isPinned = true
+    pushOut()
+    try expect(delegate.panel.isVisible, "a pinned window must remain open after an outward drag")
+    delegate.isPinned = false
+    pushOut()
+    try expect(!delegate.panel.isVisible, "an outward drag should dismiss an unpinned drawer")
 }
 
 runner.finishAndExit()
