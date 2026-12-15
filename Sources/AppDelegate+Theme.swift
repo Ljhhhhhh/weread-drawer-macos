@@ -61,21 +61,33 @@ extension AppDelegate {
         }
         webView.evaluateJavaScript(Self.pageInfoScript) { [weak self, weak webView] result, _ in
             guard let self, let webView, self.webView === webView else { return }
-            let info = Self.parsePageInfo(result)
-            self.topBar?.setTitles(book: info.book, chapter: info.chapter)
-            self.topBar?.progress = info.progress
+            self.applyPageInfo(result)
         }
     }
 
-    /// 解析 page-info.js 的返回值 `[书名, 章节, 进度]`；进度 < 0 表示未知。
-    static func parsePageInfo(_ result: Any?) -> (book: String, chapter: String, progress: Double?) {
+    func applyPageInfo(_ result: Any?) {
+        // 跳页输入中页面返回 null，保留已确认的进度。
+        guard let result, !(result is NSNull) else { return }
+        let info = Self.parsePageInfo(result)
+        topBar?.setTitles(book: info.book, chapter: info.chapter, pageLabel: info.pageLabel)
+        topBar?.progress = info.progress
+    }
+
+    static func parsePageInfo(_ result: Any?) -> (book: String, chapter: String, progress: Double?, pageLabel: String) {
         let values = result as? [Any] ?? []
-        let string: (Int) -> String = { index in
-            index < values.count ? ((values[index] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        func string(_ index: Int) -> String {
+            guard values.indices.contains(index), let value = values[index] as? String else { return "" }
+            return value.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let number = values.count > 2 ? (values[2] as? NSNumber)?.doubleValue : nil
-        let progress = number.flatMap { $0 >= 0 && $0.isFinite ? min($0, 1) : nil }
-        return (string(0), string(1), progress)
+        let book = string(0), chapter = string(1)
+        if values.count >= 5, let current = values[3] as? Int, let total = values[4] as? Int,
+           current > 0, current <= total {
+            return (book, chapter, Double(current) / Double(total), "\(current) / \(total)")
+        }
+        if values.count > 2, let progress = (values[2] as? NSNumber)?.doubleValue, (0...1).contains(progress) {
+            return (book, chapter, progress, progress.formatted(.percent.precision(.fractionLength(0...2))))
+        }
+        return (book, chapter, nil, "")
     }
 
     static func parseCSSColor(_ css: String) -> NSColor? {

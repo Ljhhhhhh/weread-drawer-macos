@@ -5,6 +5,7 @@ class DrawerDragView: NSView {
     var onDrop: ((NSPoint) -> Void)?
     private(set) var bookTitle = ""
     private(set) var chapterTitle = ""
+    private(set) var pageLabel = ""
     /// 兼容单行标题：「书名 · 章节」。
     var title: String {
         get { [bookTitle, chapterTitle].filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -20,12 +21,13 @@ class DrawerDragView: NSView {
         onDrop?(NSEvent.mouseLocation)
     }
 
-    func setTitles(book: String, chapter: String) {
-        guard book != bookTitle || chapter != chapterTitle else { return }
+    func setTitles(book: String, chapter: String, pageLabel: String = "") {
+        guard book != bookTitle || chapter != chapterTitle || pageLabel != self.pageLabel else { return }
         bookTitle = book
         chapterTitle = chapter
+        self.pageLabel = pageLabel
         needsDisplay = true
-        setAccessibilityLabel(title.isEmpty ? "拖动抽屉" : title)
+        setAccessibilityLabel(title.isEmpty ? "拖动抽屉" : [title, pageLabel].filter { !$0.isEmpty }.joined(separator: "，"))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -42,12 +44,18 @@ class DrawerDragView: NSView {
         let bookHeight = ceil(("书" as NSString).size(withAttributes: bookAttrs).height)
         let chapterHeight = ceil(("书" as NSString).size(withAttributes: chapterAttrs).height)
         let width = bounds.width - 8
-        if chapterTitle.isEmpty {
+        if chapterTitle.isEmpty && pageLabel.isEmpty {
             (bookTitle as NSString).draw(in: NSRect(x: 4, y: (bounds.height - bookHeight) / 2, width: width, height: bookHeight), withAttributes: bookAttrs)
         } else {
             let total = bookHeight + chapterHeight
             let bottom = (bounds.height - total) / 2 + 1
-            (chapterTitle as NSString).draw(in: NSRect(x: 4, y: bottom, width: width, height: chapterHeight), withAttributes: chapterAttrs)
+            // 先留出页码宽度，窄窗口下只截断章节名。
+            let suffix = chapterTitle.isEmpty || pageLabel.isEmpty ? pageLabel : "  ·  " + pageLabel
+            let pageWidth = ceil((suffix as NSString).size(withAttributes: chapterAttrs).width)
+            let chapterWidth = max(0, min(width - pageWidth, ceil((chapterTitle as NSString).size(withAttributes: chapterAttrs).width)))
+            let left = bounds.midX - (chapterWidth + pageWidth) / 2
+            (chapterTitle as NSString).draw(in: NSRect(x: left, y: bottom, width: chapterWidth, height: chapterHeight), withAttributes: chapterAttrs)
+            (suffix as NSString).draw(in: NSRect(x: left + chapterWidth, y: bottom, width: pageWidth, height: chapterHeight), withAttributes: chapterAttrs)
             (bookTitle as NSString).draw(in: NSRect(x: 4, y: bottom + chapterHeight, width: width, height: bookHeight), withAttributes: bookAttrs)
         }
     }
@@ -195,7 +203,7 @@ final class DrawerTopBarView: NSView {
             DesignTokens.track.setFill()
             NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
             var filled = track
-            filled.size.width = max(3, track.width * CGFloat(min(max(progress, 0), 1)))
+            filled.size.width = track.width * CGFloat(min(max(progress, 0), 1))
             DesignTokens.accent.setFill()
             NSBezierPath(roundedRect: filled, xRadius: 1.5, yRadius: 1.5).fill()
         } else {
@@ -226,8 +234,8 @@ final class DrawerTopBarView: NSView {
         dragView.title = title
     }
 
-    func setTitles(book: String, chapter: String) {
-        dragView.setTitles(book: book, chapter: chapter)
+    func setTitles(book: String, chapter: String, pageLabel: String = "") {
+        dragView.setTitles(book: book, chapter: chapter, pageLabel: pageLabel)
     }
 
     func setPinned(_ pinned: Bool) {

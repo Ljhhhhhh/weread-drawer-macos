@@ -132,6 +132,10 @@ runner.run("ui_5_top_bar_titles_and_progress") {
     let info = AppDelegate.parsePageInfo(["长河", "第三章", NSNumber(value: 0.25)])
     try expect(info.book == "长河" && info.chapter == "第三章" && info.progress == 0.25, "parsePageInfo should read [book, chapter, progress]")
     try expect(AppDelegate.parsePageInfo(["书", "", NSNumber(value: -1)]).progress == nil, "negative progress means unknown")
+    for pair in [[0, 10], [2, 0], [11, 10], [-1, 10]] {
+        let invalid = AppDelegate.parsePageInfo(["书", "", -1, pair[0], pair[1]])
+        try expect(invalid.progress == nil && invalid.pageLabel.isEmpty, "invalid page pairs must not show progress")
+    }
     let bad = AppDelegate.parsePageInfo("garbage")
     try expect(bad.book.isEmpty && bad.progress == nil, "invalid page info must degrade safely")
 
@@ -157,7 +161,9 @@ runner.run("ui_6_page_info_and_catalog_checklist") {
       <li class="readerCatalog_list_item" id="c1"><div class="readerCatalog_list_item_inner"><div class="readerCatalog_list_item_title"><span class="readerCatalog_list_item_title_text">第二章</span></div></div></li>
       <li class="readerCatalog_list_item readerCatalog_list_item_selected" id="c2"><div class="readerCatalog_list_item_inner"><div class="readerCatalog_list_item_title"><span class="readerCatalog_list_item_title_text">第三章　渡口</span></div></div></li>
       <li class="readerCatalog_list_item" id="c3"><div class="readerCatalog_list_item_inner"><div class="readerCatalog_list_item_title"><span class="readerCatalog_list_item_title_text">第四章</span></div></div></li>
-    </ul></div></body></html>
+    </ul></div>
+    <div class="renderTarget_pager">上一页<span id="pages">12 / 120</span>下一页</div>
+    </body></html>
     """
     webView.loadHTMLString(html, baseURL: URL(string: "https://weread.qq.com/web/reader/uitest")!)
     _ = waitUntil(timeout: 5) { !webView.isLoading }
@@ -166,16 +172,50 @@ runner.run("ui_6_page_info_and_catalog_checklist") {
     let info = AppDelegate.parsePageInfo(evaluate(webView, AppDelegate.pageInfoScript))
     try expect(info.book == "长河", "page-info.js book title (got \(info.book))")
     try expect(info.chapter == "第三章　渡口", "page-info.js chapter from selected catalog item (got \(info.chapter))")
-    try expect(info.progress == 0.75, "page-info.js progress should be (index+1)/count = 0.75 (got \(String(describing: info.progress)))")
+    try expect(info.progress == 0.1 && info.pageLabel == "12 / 120", "use pages, not the third of four catalog items")
 
     delegate.syncPageInfo()
     _ = waitUntil(timeout: 2) { delegate.topBar?.dragView.bookTitle == "长河" }
-    try expect(delegate.topBar?.progress == 0.75, "top bar should show chapter progress")
+    try expect(delegate.topBar?.progress == 0.1, "top bar should show page progress")
+    spinRunLoop(seconds: 1.2) // Let navigation and theme sync finish before testing the observer.
+    _ = evaluate(webView, "document.getElementById('pages').firstChild.data = '13 / 120'")
+    try expect(waitUntil(timeout: 2) { delegate.topBar?.dragView.pageLabel == "13 / 120" && delegate.topBar?.progress == 13.0 / 120 }, "same-chapter page turn should update the header automatically")
+    _ = evaluate(webView, "document.getElementById('pages').textContent = '13 / 130'")
+    try expect(waitUntil(timeout: 2) { delegate.topBar?.dragView.pageLabel == "13 / 130" && delegate.topBar?.progress == 0.1 }, "reflow should update the total")
+    _ = evaluate(webView, "document.getElementById('pages').remove()")
+    try expect(waitUntil(timeout: 2) { delegate.topBar?.progress == nil && delegate.topBar?.dragView.pageLabel == "" }, "missing page numbers must not revert to chapter count")
+    _ = evaluate(webView, "document.querySelector('#c2').insertAdjacentHTML('beforeend','<div class=readerCatalog_list_item_meta_progress>当前读到 36%</div>')")
+    try expect(waitUntil(timeout: 2) { delegate.topBar?.progress == 0.36 }, "use the reader percentage for reflowable books")
 
     let read = evaluate(webView, "getComputedStyle(document.querySelector('#c1 .readerCatalog_list_item_title'), '::before').backgroundColor") as? String ?? ""
     let unread = evaluate(webView, "getComputedStyle(document.querySelector('#c3 .readerCatalog_list_item_title'), '::before').backgroundColor") as? String ?? ""
     try expect(read.contains("31, 138, 132"), "chapters before the current one should be checked off in teal (got \(read))")
     try expect(!unread.contains("31, 138, 132"), "chapters after the current one must stay unchecked (got \(unread))")
+}
+
+// -------------------------------------------------------------------------
+runner.run("ui_7_pdf_page_progress") {
+    let delegate = makeDelegate()
+    guard let webView = delegate.webView, let bar = delegate.topBar else { throw __TestFailure(message: "missing web view or header") }
+    let html = """
+    <!doctype html><html><head><title>长河 - 微信读书</title></head><body>
+    <div class="reader_pdfViewer">
+      <input id="page" class="reader_pdf_tool_content_navigator_input" value="1">
+      <div class="reader_pdf_tool_content_pageCount">of 42</div>
+    </div></body></html>
+    """
+    webView.loadHTMLString(html, baseURL: URL(string: "https://weread.qq.com/web/reader/pdf")!)
+    try expect(waitUntil { bar.dragView.pageLabel == "1 / 42" && bar.progress == 1.0 / 42 }, "PDF first page must be one-based")
+    spinRunLoop(seconds: 1.2)
+    _ = evaluate(webView, "document.querySelector('#page').focus(); document.querySelector('#page').value = '27'; document.dispatchEvent(new Event('scroll'))")
+    spinRunLoop(seconds: 0.3)
+    try expect(bar.dragView.pageLabel == "1 / 42", "editing the jump field should not change the reading position")
+    _ = evaluate(webView, "document.querySelector('#page').blur(); document.querySelector('#page').value = '42'; document.dispatchEvent(new Event('scroll'))")
+    try expect(waitUntil(timeout: 2) { bar.dragView.pageLabel == "42 / 42" && bar.progress == 1 }, "PDF scroll should fill the bar on the last page")
+    _ = evaluate(webView, "document.querySelector('.reader_pdfViewer').__vue__ = { currentShowingPageIdx: 20, pageCount: 42 }; window.dispatchEvent(new Event('resize'))")
+    try expect(waitUntil(timeout: 2) { bar.dragView.pageLabel == "21 / 42" && bar.progress == 0.5 }, "use the displayed PDF page over a pending jump target")
+    webView.loadHTMLString("<html><body>书架</body></html>", baseURL: URL(string: "https://weread.qq.com/web/shelf")!)
+    try expect(waitUntil { bar.dragView.pageLabel.isEmpty && bar.progress == nil && bar.dragView.bookTitle.isEmpty }, "shelf should clear PDF progress")
 }
 
 // -------------------------------------------------------------------------
@@ -209,6 +249,7 @@ def main() -> int:
         "ui_4": "ui_4_status_menu_summary_and_details",
         "ui_5": "ui_5_top_bar_titles_and_progress",
         "ui_6": "ui_6_page_info_and_catalog_checklist",
+        "ui_7": "ui_7_pdf_page_progress",
         "ui_8": "ui_8_font_picker_inline_in_preferences",
     }
     requested = [tok.strip().lower() for tok in args.only.split(",") if tok.strip()]

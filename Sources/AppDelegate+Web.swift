@@ -237,10 +237,7 @@ extension AppDelegate {
     /// 翻页三个分支严格互斥：按钮点击 > 分页键盘事件 > 长滚动。
     func flipPage(forward: Bool) {
         noteReadingActivity()
-        webView?.callAsyncJavaScript(Self.flipPageScript, arguments: ["forward": forward], in: nil, in: .page) { [weak self] _ in
-            // 翻页可能跨章，稍后刷新顶栏章节名。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.syncPageInfo() }
-        }
+        webView?.callAsyncJavaScript(Self.flipPageScript, arguments: ["forward": forward], in: nil, in: .page) { _ in }
     }
 
     static var flipPageScript: String { WebScriptLoader.source("flip-page.js") }
@@ -344,18 +341,21 @@ extension AppDelegate {
         switch message.name {
         case "catalogClosed":
             webView?.isCatalogOpen = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.syncPageInfo() }
         case "readerState":
-            guard let body = message.body as? [String: Any] else { return }
+            guard message.webView === webView, message.frameInfo.isMainFrame,
+                  let body = message.body as? [String: Any] else { return }
             webView?.isPaginatedReader = body["paginated"] as? Bool ?? true
             webView?.isScrollOverlayActive = body["overlay"] as? Bool ?? false
+            applyPageInfo(body["pageInfo"])
         default:
             break
         }
     }
 
-    /// 观察阅读器模式与浮层，告诉原生层何时可以拦截滚轮。所有异常都在页面内吞掉。
-    static var readerStateScript: String { WebScriptLoader.source("reader-state.js") }
+    /// 让阅读器状态观察器与主动刷新共用同一套页码和标题读取逻辑。
+    static var readerStateScript: String {
+        "\(WebScriptLoader.source("reader-state.js"))(() => \(pageInfoScript));"
+    }
 
     @objc func toggleCatalog() {
         guard let webView = webView else { return }
