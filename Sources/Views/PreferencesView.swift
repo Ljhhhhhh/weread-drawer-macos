@@ -115,43 +115,39 @@ struct PreferencesView: View {
     // MARK: 抽屉与交互
 
     private var drawerPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 18) {
-                CornerPicker(selection: $model.corner)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(AppDelegate.cornerTitles[min(max(model.corner, 0), 3)])
-                        .font(.system(size: 14, weight: .bold))
-                    Text("拖动顶栏可换角。未固定时，向屏幕外拖动顶栏或用双指向外滑动即可收起。")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.brandSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 4)
-
+        VStack(alignment: .leading, spacing: 22) {
             SettingsGroup("窗口布局") {
+                SettingsRow(title: "停靠位置", subtitle: "拖动抽屉顶栏也能更换位置") {
+                    Text(AppDelegate.cornerTitles[model.corner])
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.brandSecondary)
+                    CornerPicker(selection: $model.corner)
+                }
+                .padding(.vertical, 7)
+                SettingsDivider()
                 SettingsRow(title: "宽度") {
-                    ChoiceStrip(label: "宽度", selection: $model.drawerWidth, options: AppDelegate.widthPresets.map { ($0.width, $0.title) })
+                    ChoiceStrip(label: "宽度", selection: $model.drawerWidth,
+                                options: AppDelegate.widthPresets.map { ($0.width, $0.title) }, segmentWidth: 54)
                     DimensionField(label: "自定义宽度", value: $model.drawerWidth, unit: "pt")
                 }
                 SettingsDivider()
                 SettingsRow(title: "高度") {
-                    ChoiceStrip(label: "高度", selection: $model.heightPercent, options: AppDelegate.heightPresets.map { ($0.percent, "\($0.percent)%") })
+                    ChoiceStrip(label: "高度", selection: $model.heightPercent,
+                                options: AppDelegate.heightPresets.map { ($0.percent, "\($0.percent)%") }, segmentWidth: 54)
                     DimensionField(label: "自定义高度", value: $model.heightPercent, unit: "%", minimum: model.minimumHeightPercent)
                 }
                 SettingsDivider()
-                SettingsRow(title: "边缘把手", subtitle: model.handleMode == .custom ? "已手动调整位置" : nil) {
+                SettingsRow(title: "边缘把手", subtitle: model.handleMode == .custom ? "已手动调整位置" : "抽屉收起后，把手在屏幕边缘的位置") {
                     ChoiceStrip(label: "边缘把手", selection: $model.handleMode, options: [(.center, "沿边居中"), (.corner, "贴近角落")])
                 }
             }
 
             SettingsGroup("交互") {
-                SettingsRow(title: "悬停把手自动展开", subtitle: "停留片刻展开，关闭后仍可点击或用快捷键") {
+                SettingsRow(title: "悬停展开", subtitle: "指针停在把手上片刻，自动展开抽屉") {
                     Toggle("悬停把手自动展开", isOn: $model.hoverToOpen)
                 }
                 SettingsDivider()
-                SettingsRow(title: "滚轮 / 触控板翻页", subtitle: "仅左右翻页模式生效，一次手势翻一页") {
+                SettingsRow(title: "滚轮与触控板翻页", subtitle: "左右翻页模式下，一次手势翻一页") {
                     Toggle("滚轮翻页", isOn: $model.wheelPageTurn)
                 }
                 SettingsDivider()
@@ -159,37 +155,87 @@ struct PreferencesView: View {
                     Toggle("显示翻页提示", isOn: $model.showPageTurnHUD)
                 }
             }
+            Text("未固定时，向屏幕外拖动顶栏或用双指向外滑动即可收起抽屉。")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.brandSecondary)
         }
     }
 
-    // MARK: 阅读
+    @ViewBuilder private var appearancePane: some View {
+        if let font = model.readingFont {
+            ReadingPane(model: model, font: font)
+        }
+    }
+}
 
-    private var appearancePane: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SettingsGroup("阅读外观") {
-                SettingsRow(title: "主题", subtitle: "切换明暗  \(model.combo(for: .toggleTheme).displayString)") {
-                    ChoiceStrip(label: "主题", selection: $model.themeMode, options: [(.auto, "跟随系统"), (.light, "亮色"), (.dark, "暗色")])
+private struct ReadingPane: View {
+    @ObservedObject var model: PreferencesModel
+    @ObservedObject var font: ReadingFontPreference
+    @State private var choosingFont = false
+    @State private var draft: ReadingLayout?
+
+    private var selected: ReadingFontFamily? { font.families.first { $0.id == font.family } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            VStack(spacing: 9) {
+                HStack {
+                    SectionTitle("正文预览")
+                    Spacer()
+                    if font.layout != ReadingLayout() || !font.family.isEmpty {
+                        Button("恢复默认排版") {
+                            model.delegate?.setReadingLayout(ReadingLayout())
+                            model.applyReadingFont("")
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.brandAccent)
+                        .buttonStyle(.plain)
+                    }
                 }
-                if let font = model.readingFont {
+                ReadingPreview(selected: selected, layout: draft ?? font.layout, width: model.drawerWidth)
+            }
+            if choosingFont {
+                HStack {
+                    SectionTitle("正文字体")
+                    Spacer()
+                    Button("完成") { choosingFont = false }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.brandAccent)
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.cancelAction)
+                }
+                ReadingFontPicker(preference: font, onApply: model.applyReadingFont, embedded: true, width: model.drawerWidth)
+            } else {
+                SettingsGroup("阅读外观") {
+                    SettingsRow(title: "主题", subtitle: "切换明暗  \(model.combo(for: .toggleTheme).displayString)") {
+                        ChoiceStrip(label: "主题", selection: $model.themeMode, options: [(.auto, "跟随系统"), (.light, "亮色"), (.dark, "暗色")])
+                    }
                     SettingsDivider()
-                    ReadingLayoutControls(preference: font, width: model.drawerWidth) { model.delegate?.setReadingLayout($0) }
-                        .padding(.vertical, 12)
+                    Button { choosingFont = true } label: {
+                        SettingsRow(title: "正文字体") {
+                            Text(selected?.name ?? "微信读书默认")
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.brandSecondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("搜索并试用已安装的字体")
+                }
+
+                SettingsGroup("正文排版") {
+                    ReadingLayoutControls(layout: font.layout, draft: $draft, width: model.drawerWidth) {
+                        model.delegate?.setReadingLayout($0)
+                    }
                 }
             }
-            HStack {
-                SectionTitle("正文排版")
-                Spacer()
-                Button("恢复默认排版") {
-                    model.delegate?.setReadingLayout(ReadingLayout())
-                    model.applyReadingFont("")
-                }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.brandAccent)
-                .buttonStyle(.plain)
-            }
-            if let font = model.readingFont {
-                ReadingFontPicker(preference: font, onApply: { model.applyReadingFont($0) }, embedded: true, width: model.drawerWidth)
-            }
+            Text(font.isApplying ? "正在应用…" : font.message ?? "更改自动应用。页边距适用于单页抽屉，PDF 保留原版式。")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.brandSecondary)
+                .lineLimit(2)
         }
         .onAppear { model.loadFontFamilies() }
     }
@@ -278,11 +324,11 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 
-private struct SettingsDivider: View {
+struct SettingsDivider: View {
     var body: some View { Rectangle().fill(Color.brandHairline).frame(height: 0.5) }
 }
 
-private struct SettingsRow<Control: View>: View {
+struct SettingsRow<Control: View>: View {
     let title: String
     var subtitle: String?
     var subtitleIsError = false
@@ -311,43 +357,42 @@ struct CornerPicker: View {
     @Binding var selection: Int
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.brandTrack)
-            ForEach(0..<4, id: \.self) { index in
-                let selected = selection == index
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) { selection = index }
-                } label: {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(selected ? Color.brandAccent : Color.brandCard)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(selected ? 0 : 0.12), lineWidth: 1)
-                        )
-                        .frame(width: 28, height: 30)
-                        .scaleEffect(selected ? 1.06 : 1)
-                        .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            ForEach(0..<2, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<2, id: \.self) { column in
+                        let index = row * 2 + column
+                        let selected = selection == index
+                        Button {
+                            selection = index
+                        } label: {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(selected ? Color.brandAccent : Color.brandTrack)
+                                .frame(width: 19, height: 16)
+                                .overlay {
+                                    if selected {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(Color(nsColor: DesignTokens.paper))
+                                    }
+                                }
+                                .frame(width: 38, height: 24, alignment: column == 0 ? .leading : .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(AppDelegate.cornerTitles[index])
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .help(AppDelegate.cornerTitles[index])
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(AppDelegate.cornerTitles[index])
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(for: index))
-                .padding(7)
             }
         }
-        .frame(width: 132, height: 84)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .brandCard(radius: 8)
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.brandTrack, lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("抽屉位置")
-    }
-
-    private func alignment(for index: Int) -> Alignment {
-        switch index {
-        case 0: return .topLeading
-        case 1: return .topTrailing
-        case 2: return .bottomLeading
-        default: return .bottomTrailing
-        }
+        .accessibilityLabel("停靠位置")
     }
 }
 

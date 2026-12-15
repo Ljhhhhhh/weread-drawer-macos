@@ -55,8 +55,43 @@ final class ReadingFontPreference: ObservableObject {
     @Published var families: [ReadingFontFamily] = []
 }
 
+struct ReadingPreview: View {
+    let selected: ReadingFontFamily?
+    let layout: ReadingLayout
+    let width: Int
+
+    var body: some View {
+        let size = CGFloat(layout.size)
+        let font = selected.flatMap { ReadingFontFamily.regularFont(for: $0.id) }?.withSize(size)
+            ?? NSFont.systemFont(ofSize: size)
+        let lineHeight = size * CGFloat(layout.leading) / 10
+        let inset = layout.margin == 0 ? ReadingLayout.automaticMargin(width) : layout.margin
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(selected?.name ?? "微信读书默认")
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                Spacer()
+                Text("Reading 2026").font(Font(font.withSize(12)))
+            }
+            .foregroundStyle(Color.brandSecondary)
+            ViewThatFits(in: .horizontal) {
+                Text("清晨的风从河面吹来，轻轻掀起书页。\n窗前的树影缓缓移动，落在字里行间。")
+                Text("清晨，风从河面吹来。\n窗前的树影慢慢移过书页。")
+            }
+            .font(Font(font))
+            .lineSpacing(max(0, lineHeight - (font.ascender - font.descender + font.leading)))
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, CGFloat(inset))
+        .frame(height: 130)
+        .brandCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ReadingFontPicker: View {
-    static let previewText = "清晨，树影慢慢移过书页。风从河面吹来，远处传来几声鸟鸣。"
     @ObservedObject var preference: ReadingFontPreference
     let onApply: (String) -> Void
     let onCancel: (() -> Void)?
@@ -102,32 +137,10 @@ struct ReadingFontPicker: View {
     var body: some View {
         let rows = self.rows
         let selected = preference.families.first { $0.id == selection }
-        let selectedFont = selected.flatMap { ReadingFontFamily.regularFont(for: $0.id) }
-        let layout = preference.layout
-        let size = CGFloat(layout.size)
-        let font = selectedFont?.withSize(size) ?? NSFont.systemFont(ofSize: size)
-        let lineHeight = size * CGFloat(layout.leading) / 10
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("预览  ·  \(selected?.name ?? "微信读书默认")")
-                        .font(.system(size: 11, weight: .medium))
-                        .lineLimit(1)
-                    Spacer()
-                    Text("Reading 2026")
-                        .font(selectedFont.map { Font($0.withSize(12)) } ?? .system(size: 12))
-                }
-                .foregroundStyle(Color.brandSecondary)
-                Text(Self.previewText)
-                    .font(Font(font))
-                    .lineSpacing(max(0, lineHeight - (font.ascender - font.descender + font.leading)))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if !embedded {
+                ReadingPreview(selected: selected, layout: preference.layout, width: width)
             }
-            .padding(.horizontal, CGFloat(layout.margin == 0 ? ReadingLayout.automaticMargin(width) : layout.margin))
-            .frame(height: 132)
-            .brandCard()
-            .accessibilityElement(children: .combine)
 
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
@@ -186,32 +199,24 @@ struct ReadingFontPicker: View {
                 .accessibilityLabel("字体列表")
             }
 
-            HStack(spacing: 8) {
-                Group {
-                    if preference.isApplying {
-                        Text("正在应用…")
-                    } else if let message = preference.message {
-                        Text(message)
-                    } else {
-                        Text(embedded ? "选择后自动应用。页边距适用于单页抽屉，PDF 保留原版式。" : "回车直接应用")
+            if !embedded {
+                HStack(spacing: 8) {
+                    Text(preference.isApplying ? "正在应用…" : preference.message ?? "回车直接应用")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.brandSecondary)
+                        .lineLimit(2)
+                    Spacer()
+                    if let onCancel {
+                        Button("取消", action: onCancel)
+                            .keyboardShortcut(.cancelAction)
+                            .controlSize(.large)
                     }
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(Color.brandSecondary)
-                .lineLimit(2)
-                Spacer()
-                if !embedded {
-                if let onCancel {
-                    Button("取消", action: onCancel)
-                        .keyboardShortcut(.cancelAction)
+                    Button("应用", action: applySelection)
+                        .keyboardShortcut(.defaultAction)
+                        .buttonStyle(.borderedProminent)
                         .controlSize(.large)
-                }
-                Button("应用", action: applySelection)
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .tint(.brandAccent)
-                    .disabled(preference.isApplying || (selection != "" && selected == nil))
+                        .tint(.brandAccent)
+                        .disabled(preference.isApplying || (selection != "" && selected == nil))
                 }
             }
         }
@@ -228,38 +233,33 @@ struct ReadingFontPicker: View {
 
     private func rowView(_ row: Row) -> some View {
         let isSelected = selection == row.id
-        return HStack(spacing: 10) {
-            ZStack {
-                if isSelected {
-                    Circle().fill(Color.brandAccent)
-                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                } else {
-                    Circle().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1.5)
-                }
-            }
-            .frame(width: 18, height: 18)
-            Text(row.name)
-                .font(row.font.map { Font($0.withSize(14)) } ?? .system(size: 14))
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            if !row.meta.isEmpty {
-                Text(row.meta).font(.system(size: 11)).foregroundStyle(Color.brandSecondary).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.controlRadius, style: .continuous).fill(isSelected ? Color.brandAccentWash : Color.clear))
-        .contentShape(Rectangle())
-
-        .onTapGesture {
+        return Button {
             selection = row.id
             listFocused = true
             if embedded { onApply(row.id) }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.brandAccent)
+                    .opacity(isSelected ? 1 : 0)
+                    .frame(width: 16)
+                Text(row.name)
+                    .font(row.font.map { Font($0.withSize(14)) } ?? .system(size: 14))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if !row.meta.isEmpty {
+                    Text(row.meta).font(.system(size: 11)).foregroundStyle(Color.brandSecondary).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: DesignTokens.controlRadius, style: .continuous).fill(isSelected ? Color.brandAccentWash : Color.clear))
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .ignore)
+        .buttonStyle(.plain)
         .accessibilityLabel(row.name)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { selection = row.id; if embedded { onApply(row.id) } }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func move(_ delta: Int, in rows: [Row], proxy: ScrollViewProxy) {

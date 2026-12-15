@@ -5,6 +5,7 @@ struct ChoiceStrip<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     var navigation = false
+    var segmentWidth: CGFloat?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -16,7 +17,8 @@ struct ChoiceStrip<Value: Hashable>: View {
                     Text(name)
                         .font(.system(size: navigation ? 13 : 12, weight: .semibold))
                         .foregroundStyle(active ? Color.black.opacity(0.9) : Color.brandSecondary)
-                        .padding(.horizontal, navigation ? 16 : 10)
+                        .padding(.horizontal, segmentWidth == nil ? (navigation ? 16 : 10) : 0)
+                        .frame(width: segmentWidth)
                         .frame(height: navigation ? 26 : 23)
                         .background(Capsule().fill(active ? Color.white : .clear)
                             .shadow(color: Color.black.opacity(active ? 0.08 : 0), radius: 2, y: 1))
@@ -64,44 +66,65 @@ struct DimensionField: View {
         .monospacedDigit()
         .font(.system(size: 12))
         .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(Capsule().fill(Color.brandField))
+        .frame(width: 74, height: 28)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandField))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(editing ? Color.brandAccent : Color.brandHairline, lineWidth: 1))
+        .help("点按输入" + label)
     }
 }
 
 struct ReadingLayoutControls: View {
-    @ObservedObject var preference: ReadingFontPreference
+    let layout: ReadingLayout
+    @Binding var draft: ReadingLayout?
     let width: Int
     let apply: (ReadingLayout) -> Void
 
     var body: some View {
-        let layout = preference.layout
-        let inset = layout.margin == 0 ? ReadingLayout.automaticMargin(width) : layout.margin
-        HStack(spacing: 10) {
-            control("字号", "\(layout.size)", layout.size, 14...28) { $0.size = $1; $0.customType = true }
-            Spacer(minLength: 0)
-            control("行高", String(format: "%.1f", Double(layout.leading) / 10), layout.leading, 14...24) {
-                $0.leading = $1; $0.customType = true
-            }
-            Spacer(minLength: 0)
-            control("页边距", layout.margin == 0 ? "自动" : "\(inset)", inset, 16...72, step: 4) { $0.margin = $1 }
+        let current = draft ?? layout
+        let inset = current.margin == 0 ? ReadingLayout.automaticMargin(width) : current.margin
+        control("字号", "\(current.size)", current.size, 14...28) { $0.size = $1; $0.customType = true }
+        SettingsDivider()
+        control("行高", String(format: "%.1f", Double(current.leading) / 10), current.leading, 14...24) {
+            $0.leading = $1; $0.customType = true
         }
+        SettingsDivider()
+        control("页边距", current.margin == 0 ? "自动" : "\(inset)", inset, 16...72, step: 4) { $0.margin = $1 }
     }
 
     private func control(_ name: String, _ text: String, _ value: Int, _ range: ClosedRange<Int>,
                          step: Int = 1, change: @escaping (inout ReadingLayout, Int) -> Void) -> some View {
-        HStack(spacing: 6) {
-            Text(name).font(.system(size: 13, weight: .semibold))
+        func adjusted(_ number: Int) -> ReadingLayout {
+            var next = layout
+            change(&next, number)
+            return next
+        }
+
+        // 拖动时仅更新预览，松手再让阅读器重新分页。
+        let binding = Binding<Double>(get: { Double(value) }) { position in
+            let snapped = Int((position / Double(step)).rounded()) * step
+            guard snapped != value else { return }
+            let next = adjusted(snapped)
+            if draft != nil { draft = next } else { apply(next) }
+        }
+        return SettingsRow(title: name) {
+            Slider(value: binding, in: Double(range.lowerBound)...Double(range.upperBound)) { editing in
+                if editing {
+                    draft = layout
+                } else if let next = draft {
+                    draft = nil
+                    if next != layout { apply(next) }
+                }
+            }
+            .frame(width: 214)
+            .controlSize(.small)
+            .accessibilityLabel(name)
+            .accessibilityValue(text)
             HStack(spacing: 0) {
                 ForEach([-step, 0, step], id: \.self) { delta in
                     if delta == 0 {
-                        Text(text).monospacedDigit().font(.system(size: 12)).frame(width: 36)
+                        Text(text).font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 40)
                     } else {
-                        Button {
-                            var next = preference.layout
-                            change(&next, value + delta)
-                            apply(next)
-                        } label: {
+                        Button { apply(adjusted(value + delta)) } label: {
                             Image(systemName: delta > 0 ? "plus" : "minus")
                                 .font(.system(size: 11, weight: .medium))
                                 .frame(width: 28, height: 28)
