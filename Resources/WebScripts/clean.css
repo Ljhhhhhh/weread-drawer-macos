@@ -13,14 +13,14 @@ html[data-drawer-catalog-open="true"] .wr_selection { display: none !important; 
    只覆盖微信读书目录的样式，结构与功能仍由微信读书提供。
    ============================================================ */
 .readerCatalog {
-    --wrc-bg: #232725;
+    --wrc-bg: #242A36;
     --wrc-text: #F2F2F4;
-    --wrc-sub: #A2ABA6;
+    --wrc-sub: #B6BECA;
     --wrc-field: rgba(255, 255, 255, 0.07);
     --wrc-hover: rgba(255, 255, 255, 0.05);
     --wrc-ring: rgba(255, 255, 255, 0.22);
-    --wrc-accent: #83C7B5;
-    --wrc-wash: rgba(131, 199, 181, 0.14);
+    --wrc-accent: #54D5B3;
+    --wrc-wash: rgba(84, 213, 179, 0.13);
     --wrc-line: rgba(255, 255, 255, 0.08);
     --wrc-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
     position: fixed !important;
@@ -46,16 +46,27 @@ html[data-drawer-catalog-open="true"] .wr_selection { display: none !important; 
     z-index: 9999 !important;
 }
 body.wr_whiteTheme .readerCatalog {
-    --wrc-bg: #FFFFFF;
-    --wrc-text: #232925;
-    --wrc-sub: #67736F;
-    --wrc-field: #F2F4F2;
-    --wrc-hover: #F4F6F4;
+    --wrc-bg: #F6F8FB;
+    --wrc-text: #202733;
+    --wrc-sub: #596573;
+    --wrc-field: #EDF1F5;
+    --wrc-hover: #F0F3F7;
     --wrc-ring: rgba(0, 0, 0, 0.16);
-    --wrc-accent: #216B61;
-    --wrc-wash: #EAF3EF;
+    --wrc-accent: #137362;
+    --wrc-wash: #E2F1ED;
     --wrc-line: rgba(0, 0, 0, 0.06);
     --wrc-shadow: 0 1px 2px rgba(20, 30, 50, 0.06), 0 8px 28px rgba(20, 30, 50, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+    .readerCatalog {
+        background: linear-gradient(160deg, rgba(58, 70, 89, .95), rgba(31, 36, 49, .96)) !important;
+        -webkit-backdrop-filter: blur(24px);
+        backdrop-filter: blur(24px);
+    }
+    body.wr_whiteTheme .readerCatalog {
+        background: linear-gradient(160deg, rgba(246, 249, 252, .95), rgba(231, 237, 244, .96)) !important;
+    }
 }
 
 /* 页眉：封面 + 书名 + 作者 */
@@ -89,8 +100,8 @@ body.wr_whiteTheme .readerCatalog {
 .readerCatalog_searchBar { order: 2 !important; height: auto !important; padding: 0 14px 8px !important; margin: 0 !important; border: 0 !important; }
 .readerCatalog_searchBar_inner {
     height: 34px !important;
-    padding: 0 10px !important;
-    border-radius: 10px !important;
+    padding: 0 12px !important;
+    border-radius: 17px !important;
     background: var(--wrc-field) !important;
     border: 0 !important;
     box-shadow: none !important;
@@ -112,6 +123,7 @@ body.wr_whiteTheme .readerCatalog {
     color: var(--wrc-sub) !important;
 }
 .readerCatalog_actions::before { content: '\76EE\5F55'; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--wrc-sub); }
+.readerCatalog_actions_inner:not([aria-disabled=true]) { cursor: pointer !important; }
 .readerCatalog_actions_inner { color: var(--wrc-sub) !important; opacity: 0.8 !important; }
 
 /* 章节列表 */
@@ -187,10 +199,10 @@ html:has(.wr_horizontalReader) { --drawer-inset: 32px; }
 
 .wr_horizontalReader {
     --drawer-margin: var(--drawer-custom-margin, var(--drawer-inset));
-    --drawer-ink: #A2ABA6;
-    --drawer-accent: #83C7B5;
+    --drawer-ink: #B6BECA;
+    --drawer-accent: #54D5B3;
 }
-.wr_whiteTheme .wr_horizontalReader { --drawer-ink: #67736F; --drawer-accent: #216B61; }
+.wr_whiteTheme .wr_horizontalReader { --drawer-ink: #596573; --drawer-accent: #137362; }
 .wr_horizontalReader .readerChapterContent_container { background: transparent !important; }
 @media (max-width: 900px) {
     .wr_horizontalReader .readerChapterContent {

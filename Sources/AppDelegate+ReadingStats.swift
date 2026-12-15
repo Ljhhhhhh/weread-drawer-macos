@@ -176,7 +176,9 @@ extension AppDelegate {
     }
 
     @objc func openStatsDashboard() {
-        let contentView = StatsDashboardView(stats: makeStatsSnapshot())
+        let contentView = StatsDashboardView(stats: makeStatsSnapshot()) { [weak self] in
+            self?.statsWindowController?.window?.performClose(nil)
+        }
 
         if let controller = statsWindowController, let window = controller.window {
             window.contentView = Self.fullBleedHost(contentView)
@@ -185,26 +187,11 @@ extension AppDelegate {
             return
         }
 
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: StatsDashboardView.windowSize),
-            styleMask: [.titled, .closable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "阅读统计看板"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.backgroundColor = DesignTokens.windowBackground
-        window.isReleasedWhenClosed = false
+        let window = makeUtilityWindow(title: "阅读统计看板", size: StatsDashboardView.windowSize)
         window.contentView = Self.fullBleedHost(contentView)
         window.setContentSize(StatsDashboardView.windowSize)
-        window.center()
-
-        let controller = NSWindowController(window: window)
-        statsWindowController = controller
+        statsWindowController = NSWindowController(window: window)
         recordSessionTime()
-        window.delegate = self
-        window.level = .floating
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

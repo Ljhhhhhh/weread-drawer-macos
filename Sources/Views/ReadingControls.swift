@@ -4,6 +4,7 @@ struct ChoiceStrip<Value: Hashable>: View {
     let label: String
     @Binding var selection: Value
     let options: [(Value, String)]
+    var navigation = false
 
     var body: some View {
         HStack(spacing: 2) {
@@ -13,11 +14,12 @@ struct ChoiceStrip<Value: Hashable>: View {
                     selection = value
                 } label: {
                     Text(name)
-                        .font(.system(size: 12, weight: active ? .medium : .regular))
-                        .foregroundStyle(active ? Color.brandAccent : Color.brandSecondary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(active ? Color.brandCard : .clear))
+                        .font(.system(size: navigation ? 13 : 12, weight: .semibold))
+                        .foregroundStyle(active ? Color.black.opacity(0.9) : Color.brandSecondary)
+                        .padding(.horizontal, navigation ? 16 : 10)
+                        .frame(height: navigation ? 26 : 23)
+                        .background(Capsule().fill(active ? Color.white : .clear)
+                            .shadow(color: Color.black.opacity(active ? 0.08 : 0), radius: 2, y: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -25,8 +27,8 @@ struct ChoiceStrip<Value: Hashable>: View {
             }
         }
         .fixedSize()
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandField))
+        .padding(navigation ? 3 : 2)
+        .background(Capsule().fill(Color.brandField))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -63,7 +65,7 @@ struct DimensionField: View {
         .font(.system(size: 12))
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandField))
+        .background(Capsule().fill(Color.brandField))
     }
 }
 
@@ -89,7 +91,7 @@ struct ReadingLayoutControls: View {
     private func control(_ name: String, _ text: String, _ value: Int, _ range: ClosedRange<Int>,
                          step: Int = 1, change: @escaping (inout ReadingLayout, Int) -> Void) -> some View {
         HStack(spacing: 6) {
-            Text(name).font(.system(size: 12))
+            Text(name).font(.system(size: 13, weight: .semibold))
             HStack(spacing: 0) {
                 ForEach([-step, 0, step], id: \.self) { delta in
                     if delta == 0 {
@@ -111,7 +113,7 @@ struct ReadingLayoutControls: View {
                     }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandField))
+            .background(Capsule().fill(Color.brandField))
         }
     }
 }

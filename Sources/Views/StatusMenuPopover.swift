@@ -33,9 +33,6 @@ final class StatusMenuPopover: NSPopover, NSPopoverDelegate {
 }
 
 private final class StatusMenuContentView: NSView {
-    private static let background = DesignTokens.dynamic(
-        "WeReadMenuBackground", light: DesignTokens.rgb(0xFCFCFB), dark: DesignTokens.rgb(0x232725)
-    )
     weak var popover: NSPopover?
     private var rows: [StatusMenuRow] = []
     private weak var selectedRow: StatusMenuRow?
@@ -47,8 +44,12 @@ private final class StatusMenuContentView: NSView {
     init(menu: NSMenu, summary: StatsMenuSummaryView) {
         let entries = menu.items.filter { !$0.isHidden }
         let width = summary.frame.width
-        let height = summary.frame.height + 10 + entries.reduce(CGFloat.zero) { $0 + ($1.isSeparatorItem ? 10 : 24) }
+        let rowHeight: CGFloat = 29
+        let height = summary.frame.height + 13 + entries.reduce(CGFloat.zero) { $0 + ($1.isSeparatorItem ? 10 : rowHeight) }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        let surface = AppDelegate.fullBleedHost(PanelSurface(tone: .reading))
+        surface.frame = bounds
+        addSubview(surface)
         var y = height - summary.frame.height
         addSubview(summary)
         summary.setFrameOrigin(NSPoint(x: 0, y: y))
@@ -60,8 +61,8 @@ private final class StatusMenuContentView: NSView {
                 addSubview(line)
                 y -= 10
             } else {
-                y -= 24
-                let row = StatusMenuRow(item: item, frame: NSRect(x: 5, y: y, width: width - 10, height: 24))
+                y -= rowHeight
+                let row = StatusMenuRow(item: item, frame: NSRect(x: 8, y: y, width: width - 16, height: rowHeight))
                 row.target = self
                 row.action = #selector(activate(_:))
                 row.onHover = { [weak self, weak row] entered in
@@ -80,11 +81,6 @@ private final class StatusMenuContentView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        Self.background.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
     }
 
     private func select(_ row: StatusMenuRow?) {
@@ -185,9 +181,25 @@ private final class StatusMenuRow: NSButton {
     var onHover: ((Bool) -> Void)?
     private var hoverArea: NSTrackingArea?
     private let detail: String
-    private static let highlight = DesignTokens.dynamic(
-        "WeReadMenuHighlight", light: DesignTokens.rgb(0xE7F1ED), dark: DesignTokens.rgb(0x304540)
-    )
+    private let icon = NSImageView()
+
+    private var symbol: String {
+        switch item.action {
+        case #selector(AppDelegate.toggleDrawer): return item.title == "收起抽屉" ? "rectangle.compress.vertical" : "book"
+        case #selector(AppDelegate.togglePin): return item.state == .on ? "pin.fill" : "pin"
+        case #selector(AppDelegate.goShelf): return "books.vertical"
+        case #selector(AppDelegate.openStatsDashboard): return "chart.bar"
+        case #selector(AppDelegate.openPreferences): return "gearshape"
+        case #selector(AppDelegate.quitApp): return "power"
+        default:
+            switch item.title {
+            case "阅读外观": return "textformat.size"
+            case "窗口布局": return "rectangle.split.2x1"
+            case "最近阅读": return "clock.arrow.circlepath"
+            default: return "arrow.triangle.2.circlepath"
+            }
+        }
+    }
 
     init(item: NSMenuItem, frame: NSRect) {
         self.item = item
@@ -196,6 +208,12 @@ private final class StatusMenuRow: NSButton {
         title = item.title
         isBordered = false
         isEnabled = item.isEnabled || item.submenu != nil
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
+        icon.frame = NSRect(x: 9, y: (frame.height - 18) / 2, width: 18, height: 18)
+        icon.contentTintColor = !isEnabled ? .disabledControlTextColor : item.state == .on || item.action == #selector(AppDelegate.toggleDrawer) ? DesignTokens.accent : DesignTokens.secondaryText
+        icon.setAccessibilityElement(false)
+        addSubview(icon)
         if !detail.isEmpty { setAccessibilityValue(detail) }
         if item.state == .on { setAccessibilityValue("已开启") }
     }
@@ -212,26 +230,29 @@ private final class StatusMenuRow: NSButton {
         super.updateTrackingAreas()
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func resetCursorRects() { if isEnabled { addCursorRect(bounds, cursor: .pointingHand) } }
+
     override func mouseEntered(with event: NSEvent) { if isEnabled { onHover?(true) } }
     override func mouseExited(with event: NSEvent) { onHover?(false) }
 
     override func draw(_ dirtyRect: NSRect) {
         if isHighlighted {
-            Self.highlight.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+            DesignTokens.hoverFill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
         let foreground: NSColor = isEnabled ? .labelColor : .disabledControlTextColor
-        let secondary: NSColor = isEnabled ? .secondaryLabelColor : .disabledControlTextColor
-        let font = NSFont.menuFont(ofSize: 0)
+        let secondary: NSColor = isEnabled ? DesignTokens.secondaryText : .disabledControlTextColor
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let right = bounds.maxX - 12
         let hasSubmenu = item.submenu != nil
-        let detailAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: secondary]
+        let detailAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium), .foregroundColor: secondary]
         let detailSize = (detail as NSString).size(withAttributes: detailAttributes)
         let detailRight = hasSubmenu ? right - 14 : right
         (detail as NSString).draw(at: NSPoint(x: detailRight - detailSize.width, y: (bounds.height - detailSize.height) / 2), withAttributes: detailAttributes)
         let titleAttributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: foreground]
         let y = (bounds.height - (title as NSString).size(withAttributes: titleAttributes).height) / 2
-        (title as NSString).draw(at: NSPoint(x: 12, y: y), withAttributes: titleAttributes)
+        (title as NSString).draw(at: NSPoint(x: 36, y: y), withAttributes: titleAttributes)
         if item.state == .on {
             ("✓" as NSString).draw(at: NSPoint(x: right - 12, y: y), withAttributes: [.font: font, .foregroundColor: DesignTokens.accent])
         }

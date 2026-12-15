@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Acceptance tests for the plan C UI redesign (goal ring, streaks, toast, top bar, catalog)."""
+"""Acceptance tests for reading controls, preferences, statistics and status menu."""
 from __future__ import annotations
 
 import argparse
@@ -57,6 +57,10 @@ runner.run("ui_1_longest_streak_and_goal_metrics") {
     try expect(stats.achievedDays(in: .week) == 3, "achieved days should count minutes >= goal (got \(stats.achievedDays(in: .week)))")
     try expect(stats.totalMinutes(in: .week) == 150, "week total should be 150")
     try expect(abs(stats.todayProgress - 20.0 / 30.0) < 0.0001, "today progress should be minutes / goal")
+    var exact = ReadingStatsSnapshot(todayMinutes: 29, todayOpens: 1, totalMinutes: 29, totalOpens: 1, streakDays: 1, recentDays: [], goalMinutes: 100)
+    try expect(exact.goalPercent == 29, "avoid dropping a percentage point due to floating-point truncation")
+    exact.goalMinutes = 20
+    try expect(exact.goalPercent == 100, "the goal ring must stop at 100%")
 }
 
 // -------------------------------------------------------------------------
@@ -115,6 +119,8 @@ runner.run("ui_4_status_menu_summary_and_details") {
     let popover = StatusMenuPopover(menu: menu, summary: summary, onClose: {})
     try expect(summary.frame.maxY == popover.contentSize.height, "reading summary should sit at the top")
     try expect(summary.stats?.goalMinutes == 20, "summary should reflect the daily goal")
+    let center = NSPoint(x: summary.frame.midX, y: summary.frame.midY)
+    try expect(summary.hitTest(center) === summary, "the hosted overview must not intercept the menu button")
     let prefs = menu.items.first { $0.action == #selector(AppDelegate.openPreferences) }
     try expect(prefs?.keyEquivalent == ",", "Preferences item should show ⌘,")
     let submenus = menu.items.filter { $0.submenu != nil && !$0.isHidden }
@@ -383,12 +389,30 @@ runner.run("ui_11_catalog_scroll_and_handle") {
     try expect(HandleView.allowsHover(now: 6, suppressedUntil: 5, buttons: 0, travel: 1), "allow deliberate hover")
 }
 
+runner.run("ui_12_panel_navigation_and_close") {
+    let delegate = makeDelegate()
+    delegate.openPreferences()
+    guard let prefs = delegate.preferencesWindowController?.window else { throw __TestFailure(message: "preferences missing") }
+    for pane in PreferencesPane.allCases {
+        delegate.preferences.pane = pane
+        spinRunLoop(seconds: 0.1)
+        try expect(prefs.contentView?.bounds.size == PreferencesView.windowSize, "switching to \(pane) resized preferences")
+    }
+    prefs.performClose(nil)
+    try expect(delegate.preferencesWindowController == nil, "closing preferences must release the controller")
+    delegate.openStatsDashboard()
+    guard let stats = delegate.statsWindowController?.window else { throw __TestFailure(message: "stats missing") }
+    try expect(stats.contentView?.bounds.size == StatsDashboardView.windowSize, "empty stats should keep the same size")
+    stats.performClose(nil)
+    try expect(delegate.statsWindowController == nil, "closing statistics must release the controller")
+}
+
 runner.finishAndExit()
 '''
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run plan C UI acceptance tests.")
+    parser = argparse.ArgumentParser(description="Run UI acceptance tests.")
     parser.add_argument("--only", default="", help="Comma-separated case IDs (e.g. ui_1,ui_3)")
     parser.add_argument("--json", action="store_true", help="Output JSON report")
     args = parser.parse_args()
@@ -402,6 +426,10 @@ def main() -> int:
         "ui_6": "ui_6_page_info_and_catalog_checklist",
         "ui_7": "ui_7_pdf_page_progress",
         "ui_8": "ui_8_font_picker_inline_in_preferences",
+        "ui_9": "ui_9_chapter_reflow_and_turns",
+        "ui_10": "ui_10_reading_time_and_recent_books",
+        "ui_11": "ui_11_catalog_scroll_and_handle",
+        "ui_12": "ui_12_panel_navigation_and_close",
     }
     requested = [tok.strip().lower() for tok in args.only.split(",") if tok.strip()]
     resolved = [alias_map.get(tok, tok) for tok in requested]

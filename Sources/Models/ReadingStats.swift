@@ -109,6 +109,7 @@ struct ReadingStatsSnapshot {
 
     /// 今日目标完成比例（0…1+）。
     var todayProgress: Double { goalMinutes > 0 ? Double(todayMinutes) / Double(goalMinutes) : 0 }
+    var goalPercent: Int { goalMinutes > 0 ? min(todayMinutes, goalMinutes) * 100 / goalMinutes : 0 }
 
     var weeklyAverageMinutes: Int { averageMinutes(in: .week) }
 }

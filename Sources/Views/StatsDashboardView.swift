@@ -5,6 +5,7 @@ import SwiftUI
 struct StatsDashboardView: View {
     static let windowSize = CGSize(width: 480, height: 440)
     let stats: ReadingStatsSnapshot
+    let close: () -> Void
     @State private var range: StatsRange = .week
     @State private var hoveredKey: String?
 
@@ -12,98 +13,31 @@ struct StatsDashboardView: View {
     private var hoveredDay: StatsDayItem? { days.first { $0.dateKey == hoveredKey } }
     private var yMax: Int { max(stats.goalMinutes + 10, Int(Double(days.map(\.minutes).max() ?? 0) * 1.15)) }
 
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M 月 d 日 EEEE"
-        return formatter
-    }()
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("阅读统计").font(.system(size: 22, weight: .semibold))
-                    Text(Self.dateFormatter.string(from: Date()))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.brandSecondary)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Text("阅读统计").font(.system(size: 16, weight: .semibold))
+                Text(Date.now, format: .dateTime.month().day().weekday().locale(Locale(identifier: "zh_CN")))
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.brandSecondary)
                 Spacer()
                 ChoiceStrip(label: "统计范围", selection: $range, options: StatsRange.allCases.map { ($0, $0.title) })
+                PanelCloseButton(close: close)
             }
-
-            HStack(alignment: .top, spacing: 12) {
-                goalCard
-                VStack(spacing: 12) {
-                    streakCard
-                    HStack(spacing: 12) {
-                        smallCard(title: range.title, value: formatReadingDuration(minutes: stats.totalMinutes(in: range)))
-                        smallCard(title: "累计", value: formatReadingDuration(minutes: stats.totalMinutes))
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
+            ReadingOverview(stats: stats, range: range)
             chartCard
-        }
-        .padding(EdgeInsets(top: 32, leading: 20, bottom: 18, trailing: 20))
-        .frame(width: Self.windowSize.width, height: Self.windowSize.height, alignment: .top)
-        .background(Color.brandWindow)
-        .onChange(of: range) { hoveredKey = nil }
-    }
-
-    private var goalCard: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                GoalRing(progress: stats.todayProgress, lineWidth: 10)
-                VStack(spacing: 0) {
-                    Text("\(stats.todayMinutes)").font(.rounded(24))
-                    Text("/ \(stats.goalMinutes) 分钟")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.brandSecondary)
-                }
-            }
-            .frame(width: 86, height: 86)
-            Text(stats.todayProgress >= 1 ? "今日目标已达成" : "今日目标 \(Int((stats.todayProgress * 100).rounded()))%")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(stats.todayProgress >= 1 ? Color.brandWarm : Color.primary)
-        }
-        .frame(width: 132)
-        .frame(maxHeight: .infinity)
-        .padding(.vertical, 12)
-        .brandCard()
-        .accessibilityElement(children: .combine)
-    }
-
-    private var streakCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("连续阅读 \(Text("\(stats.streakDays) 天").foregroundColor(.brandAccent))")
-                    .font(.system(size: 12, weight: .semibold))
+                Text("每天读满 1 分钟计入连续阅读")
                 Spacer()
-                Text("满 1 分钟计一天").font(.system(size: 10)).foregroundStyle(Color.brandSecondary)
-                Spacer()
-                Text("最长 \(stats.longestStreak) 天")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.brandSecondary)
+                Text("累计阅读 \(formatReadingDuration(minutes: stats.totalMinutes))")
             }
-            WeekDots(days: stats.days(in: .week), size: 20)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Color.brandSecondary)
         }
-        .padding(EdgeInsets(top: 12, leading: 14, bottom: 10, trailing: 14))
-        .brandCard()
-    }
-
-    private func smallCard(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 11)).foregroundStyle(Color.brandSecondary)
-            Text(value)
-                .font(.rounded(15))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 12))
-        .brandCard()
+        .padding(20)
+        .frame(width: Self.windowSize.width, height: Self.windowSize.height, alignment: .top)
+        .background(PanelSurface(tone: .reading))
+        .ignoresSafeArea()
+        .onChange(of: range) { hoveredKey = nil }
     }
 
     private var chartCard: some View {
@@ -116,7 +50,7 @@ struct StatsDashboardView: View {
                     if let day = hoveredDay {
                         Text("\(day.label) · \(formatReadingDuration(minutes: day.minutes)) · 打开 \(day.opens) 次")
                     } else {
-                        Text("日均 \(formatReadingDuration(minutes: stats.averageMinutes(in: range))) · 达标 \(stats.achievedDays(in: range)) 天")
+                        Text("日均 \(formatReadingDuration(minutes: stats.averageMinutes(in: range)))")
                     }
                 }
                 .font(.system(size: 11, weight: .semibold))
@@ -134,7 +68,7 @@ struct StatsDashboardView: View {
         Chart {
             ForEach(days) { item in
                 BarMark(x: .value("日期", item.dateKey), y: .value("分钟", item.minutes))
-                    .cornerRadius(range == .week ? 6 : 3)
+                    .cornerRadius(range == .week ? 4 : 2)
                     .foregroundStyle(barColor(for: item))
             }
             RuleMark(y: .value("每日目标", stats.goalMinutes))
@@ -178,6 +112,6 @@ struct StatsDashboardView: View {
 
     private func barColor(for item: StatsDayItem) -> Color {
         if item.isToday || item.dateKey == hoveredKey { return .brandAccent }
-        return item.minutes > 0 ? Color.brandAccent.opacity(0.3) : Color.brandTrack
+        return item.minutes > 0 ? Color.brandBlue.opacity(0.65) : Color.brandTrack
     }
 }

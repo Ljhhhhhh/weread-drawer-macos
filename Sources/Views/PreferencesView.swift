@@ -7,151 +7,108 @@ enum PreferencesPane: String, CaseIterable, Identifiable {
     case drawer = "窗口与交互"
 
     var id: String { rawValue }
-    var symbol: String {
-        switch self {
-        case .general: return "gearshape"
-        case .drawer: return "sidebar.right"
-        case .appearance: return "textformat.size"
-        }
-    }
 }
 
 struct PreferencesView: View {
-    static let windowSize = CGSize(width: 740, height: 592)
-    static let sidebarWidth: CGFloat = 176
+    static let windowSize = CGSize(width: 568, height: 594)
     @ObservedObject var model: PreferencesModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Rectangle().fill(Color.brandHairline).frame(width: 0.5)
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text(model.pane.rawValue).font(.system(size: 22, weight: .semibold))
-                    Spacer()
-                    if model.pane == .appearance {
-                        Button("恢复默认排版") {
-                            model.delegate?.setReadingLayout(ReadingLayout())
-                            model.applyReadingFont("")
-                        }
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.brandAccent)
-                        .buttonStyle(.plain)
-                    }
+        VStack(alignment: .leading, spacing: 18) {
+            ChoiceStrip(label: "偏好设置", selection: $model.pane,
+                        options: PreferencesPane.allCases.map { ($0, $0.rawValue) }, navigation: true)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    PanelCloseButton { model.delegate?.preferencesWindowController?.window?.performClose(nil) }
                 }
-                switch model.pane {
-                case .general: generalPane
-                case .drawer: drawerPane
-                case .appearance: appearancePane
-                }
-                Spacer(minLength: 0)
+            switch model.pane {
+            case .general: generalPane
+            case .drawer: drawerPane
+            case .appearance: appearancePane
             }
-            .padding(EdgeInsets(top: 38, leading: 26, bottom: 12, trailing: 26))
-            // 固定内容列宽：任何控件都不能把侧边栏挤出窗口。
-            .frame(width: Self.windowSize.width - Self.sidebarWidth - 0.5)
-            .background(Color.brandWindow)
         }
-        // 侧边栏与内容延伸到透明标题栏下方。
+        .padding(EdgeInsets(top: 30, leading: 32, bottom: 22, trailing: 32))
+        .frame(width: Self.windowSize.width, height: Self.windowSize.height, alignment: .top)
+        .background(PanelSurface(tone: .settings))
         .ignoresSafeArea()
-        .frame(width: Self.windowSize.width, height: Self.windowSize.height)
-        .toggleStyle(.switch)
+        .toggleStyle(PanelSwitch())
         .tint(.brandAccent)
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(PreferencesPane.allCases) { item in
-                let selected = model.pane == item
-                Button {
-                    model.pane = item
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: item.symbol)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(selected ? Color.brandAccent : Color.brandSecondary)
-                            .frame(width: 24, height: 24)
-                        Text(item.rawValue)
-                            .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Color.brandAccent : Color.primary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: DesignTokens.controlRadius, style: .continuous)
-                                .fill(Color.brandAccentWash)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-            Spacer()
-        }
-        .padding(EdgeInsets(top: 46, leading: 10, bottom: 14, trailing: 10))
-        .frame(width: Self.sidebarWidth)
-        .background(SidebarMaterial())
     }
 
     // MARK: 通用
 
     private var generalPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SettingsGroup {
-                SettingsRow(title: "开机自启动", subtitle: "登录 Mac 后在菜单栏运行，首次展开时加载书架") {
-                    Toggle("开机自启动", isOn: $model.autoLaunch).labelsHidden()
+        VStack(alignment: .leading, spacing: 22) {
+            SettingsGroup("App 偏好") {
+                SettingsRow(title: "登录时自动启动", subtitle: "登录后在菜单栏待命，展开抽屉时加载书架") {
+                    Toggle("登录时自动启动", isOn: $model.autoLaunch)
+                }
+                SettingsDivider()
+                SettingsRow(title: "收起后保留页面", subtitle: "到时释放内存，无法恢复页码的书会继续保留") {
+                    Menu {
+                        ForEach(PreferencesModel.releaseOptions, id: \.minutes) { option in
+                            Button {
+                                model.releaseMinutes = option.minutes
+                            } label: {
+                                if option.minutes == model.releaseMinutes {
+                                    Label(option.title, systemImage: "checkmark")
+                                } else { Text(option.title) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(model.releaseMinutes == 0 ? "始终保留" : "\(Int(model.releaseMinutes)) 分钟")
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .bold))
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.brandSecondary)
+                        .padding(.horizontal, 11)
+                        .frame(height: 26)
+                        .background(Capsule().fill(Color.brandField))
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("收起后保留页面")
                 }
             }
-            SettingsGroup {
+
+            SettingsGroup("全局快捷键") {
                 ForEach(Array(HotKeyAction.allCases.enumerated()), id: \.element.rawValue) { index, action in
                     if index > 0 { SettingsDivider() }
-                    SettingsRow(title: action.title, subtitle: model.hotKeyMessages[action], subtitleIsError: model.hotKeyMessages[action] != nil) {
-                        HStack(spacing: 8) {
-                            HotKeyRecorder(
-                                combo: model.combo(for: action),
-                                onChange: { model.setCombo($0, for: action) },
-                                onRecordingChange: { model.setRecording($0) }
-                            )
-                            .frame(width: 96, height: 26)
+                    SettingsRow(title: action == .toggleDrawer ? "展开或收起抽屉" : "切换明暗主题",
+                                subtitle: model.hotKeyMessages[action] ?? (action == .toggleDrawer ? "在任何 App 中继续阅读" : "在亮色和暗色之间切换"),
+                                subtitleIsError: model.hotKeyMessages[action] != nil) {
+                        if model.combo(for: action) != action.defaultCombo {
                             Button("恢复默认") { model.resetCombo(for: action) }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 12))
-                                .foregroundStyle(model.combo(for: action) == action.defaultCombo ? Color.brandSecondary.opacity(0.5) : Color.brandAccent)
-                                .disabled(model.combo(for: action) == action.defaultCombo)
+                                .foregroundStyle(Color.brandAccent)
                         }
+                        HotKeyRecorder(
+                            combo: model.combo(for: action),
+                            onChange: { model.setCombo($0, for: action) },
+                            onRecordingChange: { model.setRecording($0) }
+                        )
+                        .frame(width: 86, height: 28)
+                        .help("点击录制快捷键，按 Esc 取消")
                     }
                 }
             }
-            SettingsGroup {
-                SettingsRow(title: "每日阅读目标", subtitle: "每天阅读满 1 分钟计入连续阅读") {
+
+            SettingsGroup("阅读习惯") {
+                SettingsRow(title: "每日阅读目标", subtitle: "每天读满 1 分钟就计入连续阅读") {
                     GoalStepper(minutes: $model.dailyGoalMinutes)
                 }
                 SettingsDivider()
-                SettingsRow(title: "达成时轻提示", subtitle: "在抽屉底部弹出一次，不打断阅读") {
-                    Toggle("达成时轻提示", isOn: $model.goalToast).labelsHidden()
-                }
-            }
-            SettingsGroup {
-                SettingsRow(title: "收起后保留页面", subtitle: "到时释放内存，无法恢复页码的书会继续保留") {
-                    Picker("收起后保留页面", selection: $model.releaseMinutes) {
-                        ForEach(PreferencesModel.releaseOptions, id: \.minutes) { option in
-                            Text(option.title).tag(option.minutes)
-                        }
-                        if !PreferencesModel.releaseOptions.contains(where: { $0.minutes == model.releaseMinutes }) {
-                            Text("\(Int(model.releaseMinutes)) 分钟").tag(model.releaseMinutes)
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
+                SettingsRow(title: "达标时提醒", subtitle: "每天首次达标时，在抽屉底部短暂显示提醒") {
+                    Toggle("达标时提醒", isOn: $model.goalToast)
                 }
             }
             Text("仅统计正文阅读。停留不到 5 秒不计入，连续 3 分钟无操作后暂停。")
-                .font(.system(size: 11))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Color.brandSecondary)
-                .padding(.horizontal, 4)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -171,10 +128,9 @@ struct PreferencesView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(16)
-            .brandCard()
+            .padding(.vertical, 4)
 
-            SettingsGroup {
+            SettingsGroup("窗口布局") {
                 SettingsRow(title: "宽度") {
                     ChoiceStrip(label: "宽度", selection: $model.drawerWidth, options: AppDelegate.widthPresets.map { ($0.width, $0.title) })
                     DimensionField(label: "自定义宽度", value: $model.drawerWidth, unit: "pt")
@@ -190,17 +146,17 @@ struct PreferencesView: View {
                 }
             }
 
-            SettingsGroup {
-                SettingsRow(title: "悬停把手自动展开", subtitle: "停留片刻展开，关闭后仍可点击或用快捷键", icon: "cursorarrow.motionlines", iconTint: .brandAccent) {
-                    Toggle("悬停把手自动展开", isOn: $model.hoverToOpen).labelsHidden()
+            SettingsGroup("交互") {
+                SettingsRow(title: "悬停把手自动展开", subtitle: "停留片刻展开，关闭后仍可点击或用快捷键") {
+                    Toggle("悬停把手自动展开", isOn: $model.hoverToOpen)
                 }
-                SettingsDivider(leading: 52)
-                SettingsRow(title: "滚轮 / 触控板翻页", subtitle: "仅左右翻页模式生效，一次手势翻一页", icon: "arrow.up.arrow.down", iconTint: .brandAccent) {
-                    Toggle("滚轮翻页", isOn: $model.wheelPageTurn).labelsHidden()
+                SettingsDivider()
+                SettingsRow(title: "滚轮 / 触控板翻页", subtitle: "仅左右翻页模式生效，一次手势翻一页") {
+                    Toggle("滚轮翻页", isOn: $model.wheelPageTurn)
                 }
-                SettingsDivider(leading: 52)
-                SettingsRow(title: "显示翻页提示", subtitle: "翻页时在底部短暂显示小胶囊", icon: "capsule", iconTint: .brandAccent) {
-                    Toggle("显示翻页提示", isOn: $model.showPageTurnHUD).labelsHidden()
+                SettingsDivider()
+                SettingsRow(title: "显示翻页提示", subtitle: "在抽屉底部短暂显示翻页方向") {
+                    Toggle("显示翻页提示", isOn: $model.showPageTurnHUD)
                 }
             }
         }
@@ -210,15 +166,26 @@ struct PreferencesView: View {
 
     private var appearancePane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsGroup {
+            SettingsGroup("阅读外观") {
                 SettingsRow(title: "主题", subtitle: "切换明暗  \(model.combo(for: .toggleTheme).displayString)") {
                     ChoiceStrip(label: "主题", selection: $model.themeMode, options: [(.auto, "跟随系统"), (.light, "亮色"), (.dark, "暗色")])
                 }
                 if let font = model.readingFont {
                     SettingsDivider()
                     ReadingLayoutControls(preference: font, width: model.drawerWidth) { model.delegate?.setReadingLayout($0) }
-                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .padding(.vertical, 12)
                 }
+            }
+            HStack {
+                SectionTitle("正文排版")
+                Spacer()
+                Button("恢复默认排版") {
+                    model.delegate?.setReadingLayout(ReadingLayout())
+                    model.applyReadingFont("")
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.brandAccent)
+                .buttonStyle(.plain)
             }
             if let font = model.readingFont {
                 ReadingFontPicker(preference: font, onApply: { model.applyReadingFont($0) }, embedded: true, width: model.drawerWidth)
@@ -265,66 +232,77 @@ struct GoalStepper: View {
     }
 }
 
-/// 同一组设置共用背景。
-struct SettingsGroup<Content: View>: View {
-    @ViewBuilder let content: Content
-    var body: some View {
-        VStack(spacing: 0) { content }
-            .brandCard()
+private struct PanelSwitch: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Capsule()
+                .fill(configuration.isOn ? Color(nsColor: DesignTokens.switchOn) : Color.brandTrack)
+                .frame(width: 32, height: 18)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(Color.white).frame(width: 14, height: 14).padding(2)
+                }
+                .frame(width: 36, height: 30)
+                .contentShape(Rectangle())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+        }
     }
 }
 
-struct SettingsDivider: View {
-    var leading: CGFloat = 16
+private struct SectionTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
     var body: some View {
-        Rectangle()
-            .fill(Color.brandHairline)
-            .frame(height: 0.5)
-            .padding(.leading, leading)
-            .padding(.trailing, 16)
+        Text(title).font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Color.brandSecondary)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-struct SettingsRow<Control: View>: View {
+private struct SettingsGroup<Content: View>: View {
+    let title: String
+    let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle(title).padding(.bottom, 2)
+            content
+        }
+    }
+}
+
+private struct SettingsDivider: View {
+    var body: some View { Rectangle().fill(Color.brandHairline).frame(height: 0.5) }
+}
+
+private struct SettingsRow<Control: View>: View {
     let title: String
     var subtitle: String?
     var subtitleIsError = false
-    var icon: String?
-    var iconTint: Color = .brandAccent
     @ViewBuilder let control: Control
-
-    init(title: String, subtitle: String? = nil, subtitleIsError: Bool = false, icon: String? = nil, iconTint: Color = .brandAccent, @ViewBuilder control: () -> Control) {
-        self.title = title
-        self.subtitle = subtitle
-        self.subtitleIsError = subtitleIsError
-        self.icon = icon
-        self.iconTint = iconTint
-        self.control = control()
-    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(iconTint)
-                    .frame(width: 24, height: 24)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).lineLimit(1).fixedSize()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .semibold))
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(subtitleIsError ? Color.red : Color.brandSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             control
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 46)
+        .frame(minHeight: subtitle == nil ? 46 : 59)
     }
 }
 
@@ -371,18 +349,6 @@ struct CornerPicker: View {
         default: return .bottomTrailing
         }
     }
-}
-
-struct SidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
 /// 点击后录制下一次按键组合；Esc 取消。录制期间暂停全局快捷键，避免旧组合被系统截走。
@@ -461,7 +427,7 @@ final class HotKeyRecorderView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 1, dy: 1)
+        let rect = bounds.insetBy(dx: 4, dy: 1)
         let path = NSBezierPath(roundedRect: rect, xRadius: DesignTokens.controlRadius, yRadius: DesignTokens.controlRadius)
         (isRecording ? DesignTokens.accentWash : DesignTokens.fieldFill).setFill()
         path.fill()

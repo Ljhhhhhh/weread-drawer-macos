@@ -11,20 +11,8 @@ extension AppDelegate {
         }
         recordSessionTime()
         preferences.hotKeyMessages = [:]
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),
-            styleMask: [.titled, .closable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "偏好设置"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.isReleasedWhenClosed = false
+        let window = makeUtilityWindow(title: "偏好设置", size: PreferencesView.windowSize)
         window.contentView = Self.fullBleedHost(PreferencesView(model: preferences))
-        window.center()
-        window.delegate = self
-        window.level = .floating
         preferencesWindowController = NSWindowController(window: window)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
